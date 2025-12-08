@@ -18,7 +18,8 @@ Penggunaan:
 import argparse
 import os
 import json
-import parser
+import core.parser as parser
+import core.type as type
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 
@@ -39,46 +40,6 @@ def setup_jinja(template_dir: str) -> Environment:
         keep_trailing_newline=True
     )
     return env
-
-def get_default_value(xtuml_type: str) -> str:
-    """Mendapatkan nilai default untuk tipe data xtUML."""
-    default_mapping = {
-        'int': '0',
-        'integer': '0',
-        'string': '""',
-        'datetime': 'None',
-        'date': 'None',
-        'bool': 'False',
-        'boolean': 'False',
-        'float': '0.0',
-        'real': '0.0',
-        'enum': '""',
-        'string[]': '[]',
-        'id': '0',
-        'state': '""',
-        'inst_ref': 'None',
-    }
-    return default_mapping.get(xtuml_type.lower(), 'None')
-
-def get_python_type(xtuml_type: str) -> str:
-    """Konversi tipe data xtUML ke Python type hint."""
-    type_mapping = {
-        'int': 'int',
-        'integer': 'int',
-        'string': 'str',
-        'datetime': 'datetime',
-        'date': 'date',
-        'bool': 'bool',
-        'boolean': 'bool',
-        'float': 'float',
-        'real': 'float',
-        'enum': 'str',
-        'string[]': 'List[str]',
-        'id': 'int',
-        'state': 'str',
-        'inst_ref': 'Any',
-    }
-    return type_mapping.get(xtuml_type.lower(), 'Any')
 
 def generate_code(model_file: str, template_dir: str, output_dir: str) -> None:
     """Fungsi utama untuk generate kode Python dari model xtUML."""
@@ -120,8 +81,8 @@ def generate_code(model_file: str, template_dir: str, output_dir: str) -> None:
     env = setup_jinja(template_path)
     
     # Register custom filters
-    env.filters['python_type'] = get_python_type
-    env.filters['default_value'] = get_default_value
+    env.filters['python_type'] = type.get_python_type
+    env.filters['default_value'] = type.get_default_value
     env.filters['lower'] = str.lower
     
     # 4. Process Model
@@ -162,8 +123,8 @@ def generate_code(model_file: str, template_dir: str, output_dir: str) -> None:
             relationships=cls_relationships,
             all_relationships=relationships,
             model=model,
-            get_python_type=get_python_type,
-            get_default_value=get_default_value
+            get_python_type=type.get_python_type,
+            get_default_value=type.get_default_value
         )
         
         # Write file

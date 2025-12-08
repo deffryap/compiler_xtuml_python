@@ -1,0 +1,243 @@
+{
+  "type": "subsystem",
+  "sub_id": "park1",
+  "sub_name": "automated_parking_system",
+  "model": [
+    {
+      "type": "class",
+      "class_id": "1",
+      "class_name": "TariffPolicy",
+      "KL": "tp",
+      "attributes": [
+        {
+          "attribute_type": "naming_attribute",
+          "attribute_name": "policyId",
+          "data_type": "id"
+        },
+        {
+          "attribute_type": "descriptive_attribute",
+          "attribute_name": "type",
+          "data_type": "string"
+        },
+        {
+          "attribute_type": "descriptive_attribute",
+          "attribute_name": "ratePerHour",
+          "data_type": "real"
+        },
+        {
+          "attribute_type": "descriptive_attribute",
+          "attribute_name": "gracePeriodMinutes",
+          "data_type": "integer"
+        },
+        {
+          "attribute_type": "descriptive_attribute",
+          "attribute_name": "lostTicketFee",
+          "data_type": "real"
+        }
+      ],
+      "states": [],
+      "operations": ["computeFee(entryTime, exitTime)"]
+    },
+    {
+      "type": "class",
+      "class_id": "2",
+      "class_name": "Gate",
+      "KL": "gt",
+      "attributes": [
+        {
+          "attribute_type": "naming_attribute",
+          "attribute_name": "gateId",
+          "data_type": "id"
+        },
+        {
+          "attribute_type": "descriptive_attribute",
+          "attribute_name": "state",
+          "data_type": "state",
+          "default_value": "Closed"
+        }
+      ],
+      "states": [
+        {
+          "state_id": "1",
+          "state_name": "Closed",
+          "state_value": "Closed",
+          "state_type": "string",
+          "state_event": ["openGate"],
+          "action": "state = Closed; // Waiting for open command"
+        },
+        {
+          "state_id": "2",
+          "state_name": "Open",
+          "state_value": "Open",
+          "state_type": "string",
+          "state_event": ["timeout"],
+          "action": "state = Open; schedule event timeout in 5 seconds; // Auto close logic"
+        }
+      ],
+      "operations": ["open()", "onTimeout()"]
+    },
+    {
+      "type": "class",
+      "class_id": "3",
+      "class_name": "ParkingSession",
+      "KL": "ps",
+      "attributes": [
+        {
+          "attribute_type": "naming_attribute",
+          "attribute_name": "sessionId",
+          "data_type": "id"
+        },
+        {
+          "attribute_type": "descriptive_attribute",
+          "attribute_name": "vehicleId",
+          "data_type": "string"
+        },
+        {
+          "attribute_type": "descriptive_attribute",
+          "attribute_name": "entryTime",
+          "data_type": "datetime"
+        },
+        {
+          "attribute_type": "descriptive_attribute",
+          "attribute_name": "exitTime",
+          "data_type": "datetime"
+        },
+        {
+          "attribute_type": "descriptive_attribute",
+          "attribute_name": "fee",
+          "data_type": "real"
+        },
+        {
+          "attribute_type": "descriptive_attribute",
+          "attribute_name": "status",
+          "data_type": "state",
+          "default_value": "Created"
+        },
+        {
+          "attribute_type": "referential_attribute",
+          "attribute_name": "exitGate",
+          "data_type": "inst_ref",
+          "related_class_id": "2",
+          "related_class_name": "Gate"
+        },
+        {
+          "attribute_type": "referential_attribute",
+          "attribute_name": "activePolicy",
+          "data_type": "inst_ref",
+          "related_class_id": "1",
+          "related_class_name": "TariffPolicy"
+        }
+      ],
+      "states": [
+        {
+          "state_id": "1",
+          "state_name": "Created",
+          "state_value": "Created",
+          "state_type": "string",
+          "state_event": ["sessionInitialized"],
+          "action": "entryTime = now(); fee = 0; status = Created; send event sessionInitialized to self;"
+        },
+        {
+          "state_id": "2",
+          "state_name": "AwaitExit",
+          "state_value": "AwaitExit",
+          "state_type": "string",
+          "state_event": ["vehicleExitScan", "reportLostTicket"],
+          "action": "if (event == vehicleExitScan) { exitTime = now(); fee = activePolicy.computeFee(entryTime, exitTime); } else if (event == reportLostTicket) { fee = activePolicy.lostTicketFee; } status = AWAIT_PAYMENT; create object Payment p; p.createPending(sessionId, fee);"
+        },
+        {
+          "state_id": "3",
+          "state_name": "AwaitPayment",
+          "state_value": "AwaitPayment",
+          "state_type": "string",
+          "state_event": ["payApproved", "payFailed"],
+          "action": "if (event == payApproved && amount >= fee) { send event finalize to self; } else { // Handle retry logic or UI update }"
+        },
+        {
+          "state_id": "4",
+          "state_name": "Paid",
+          "state_value": "Paid",
+          "state_type": "string",
+          "state_event": ["finalize"],
+          "action": "status = PAID; exitGate.open(); send event finalize to self;"
+        },
+        {
+          "state_id": "5",
+          "state_name": "Closed",
+          "state_value": "Closed",
+          "state_type": "string",
+          "state_event": [],
+          "action": "status = CLOSED; persist();"
+        }
+      ]
+    },
+    {
+      "type": "class",
+      "class_id": "4",
+      "class_name": "Payment",
+      "KL": "pay",
+      "attributes": [
+        {
+          "attribute_type": "naming_attribute",
+          "attribute_name": "paymentId",
+          "data_type": "id"
+        },
+        {
+          "attribute_type": "referential_attribute",
+          "attribute_name": "session",
+          "data_type": "inst_ref",
+          "related_class_id": "3",
+          "related_class_name": "ParkingSession"
+        },
+        {
+          "attribute_type": "descriptive_attribute",
+          "attribute_name": "amount",
+          "data_type": "real"
+        },
+        {
+          "attribute_type": "descriptive_attribute",
+          "attribute_name": "status",
+          "data_type": "state",
+          "default_value": "Pending"
+        },
+        {
+          "attribute_type": "descriptive_attribute",
+          "attribute_name": "providerRef",
+          "data_type": "string"
+        },
+        {
+          "attribute_type": "descriptive_attribute",
+          "attribute_name": "updatedAt",
+          "data_type": "datetime"
+        }
+      ],
+      "states": [
+        {
+          "state_id": "1",
+          "state_name": "Pending",
+          "state_value": "Pending",
+          "state_type": "string",
+          "state_event": ["approve", "fail"],
+          "action": "status = PENDING; PaymentProvider.requestPayment(session.sessionId, amount);"
+        },
+        {
+          "state_id": "2",
+          "state_name": "Approved",
+          "state_value": "Approved",
+          "state_type": "string",
+          "state_event": [],
+          "action": "status = APPROVED; updatedAt = now(); send event payApproved to session;"
+        },
+        {
+          "state_id": "3",
+          "state_name": "Failed",
+          "state_value": "Failed",
+          "state_type": "string",
+          "state_event": [],
+          "action": "status = FAILED; updatedAt = now(); send event payFailed to session;"
+        }
+      ],
+      "operations": ["createPending()", "markApproved()", "markFailed()"]
+    }
+  ]
+}

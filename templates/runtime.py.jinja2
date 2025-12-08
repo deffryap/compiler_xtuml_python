@@ -1,0 +1,455 @@
+"""
+xtUML Runtime Environment
+=========================
+Execution environment yang menyimulasikan semantik xtUML:
+- Instance Management (create, delete, select)
+- Relationship Management (relate, unrelate, navigation)
+- Event System (generate event, state machine dispatch)
+- Timer System (create timer, cancel timer)
+
+Generated for: {{ model.modelName if model is defined else 'xtUML System' }}
+"""
+
+from __future__ import annotations
+from typing import Dict, List, Any, Optional, Callable, TYPE_CHECKING
+from datetime import datetime, timedelta
+import threading
+
+
+# =============================================================================
+# GLOBAL STORAGE
+# =============================================================================
+
+# Instance storage per class
+INSTANCES: Dict[str, Dict[int, Any]] = {
+{% for name in class_names %}
+    '{{ name }}': {},
+{% endfor %}
+}
+
+# ID counters per class
+ID_COUNTERS: Dict[str, int] = {
+{% for name in class_names %}
+    '{{ name }}': 0,
+{% endfor %}
+}
+
+# Event Queue untuk asynchronous event processing
+EVENT_QUEUE: List[Dict[str, Any]] = []
+
+# Timer Registry
+TIMER_REGISTRY: Dict[str, Dict[str, Any]] = {}
+
+# Event Handlers (untuk state machine)
+EVENT_HANDLERS: Dict[str, Dict[str, Callable]] = {}
+
+
+# =============================================================================
+# ID GENERATION
+# =============================================================================
+
+def next_id(class_name: str) -> int:
+    """Generate unique ID untuk instance baru."""
+    if class_name not in ID_COUNTERS:
+        ID_COUNTERS[class_name] = 0
+    ID_COUNTERS[class_name] += 1
+    return ID_COUNTERS[class_name]
+
+
+def reset_id_counter(class_name: str) -> None:
+    """Reset ID counter untuk class tertentu."""
+    ID_COUNTERS[class_name] = 0
+
+
+def reset_all_counters() -> None:
+    """Reset semua ID counters."""
+    for class_name in ID_COUNTERS:
+        ID_COUNTERS[class_name] = 0
+
+
+# =============================================================================
+# INSTANCE SELECTION (OAL: select one/many)
+# =============================================================================
+
+def select_one(class_name: str, **criteria) -> Optional[Any]:
+    """
+    OAL: select one <class> where (<criteria>)
+    
+    Mencari satu instance yang memenuhi kriteria.
+    
+    Args:
+        class_name: Nama class yang dicari
+        **criteria: Kriteria pencarian (attr=value)
+    
+    Returns:
+        Instance yang ditemukan atau None
+    
+    Example:
+        product = select_one('Product', id=1)
+        user = select_one('User', username='admin')
+    """
+    instances = INSTANCES.get(class_name, {})
+    for instance in instances.values():
+        match = True
+        for key, value in criteria.items():
+            if not hasattr(instance, key) or getattr(instance, key) != value:
+                match = False
+                break
+        if match:
+            return instance
+    return None
+
+
+def select_many(class_name: str, **criteria) -> List[Any]:
+    """
+    OAL: select many <class> where (<criteria>)
+    
+    Mencari semua instance yang memenuhi kriteria.
+    
+    Args:
+        class_name: Nama class yang dicari
+        **criteria: Kriteria pencarian (attr=value)
+    
+    Returns:
+        List instance yang ditemukan
+    
+    Example:
+        products = select_many('Product', stock=0)
+        transactions = select_many('Transaction', status='OPEN')
+    """
+    instances = INSTANCES.get(class_name, {})
+    results = []
+    for instance in instances.values():
+        match = True
+        for key, value in criteria.items():
+            if not hasattr(instance, key) or getattr(instance, key) != value:
+                match = False
+                break
+        if match:
+            results.append(instance)
+    return results
+
+
+def select_all(class_name: str) -> List[Any]:
+    """
+    OAL: select many <class>
+    
+    Mendapatkan semua instance dari class.
+    """
+    return list(INSTANCES.get(class_name, {}).values())
+
+
+# =============================================================================
+# INSTANCE DELETION
+# =============================================================================
+
+def delete_instance(instance: Any) -> bool:
+    """
+    OAL: delete object instance <instance>
+    
+    Menghapus instance dari global storage.
+    
+    Args:
+        instance: Instance yang akan dihapus
+    
+    Returns:
+        True jika berhasil dihapus
+    """
+    class_name = type(instance).__name__
+    if class_name in INSTANCES and instance.id in INSTANCES[class_name]:
+        del INSTANCES[class_name][instance.id]
+        print(f"[RUNTIME] Deleted {class_name} ID:{instance.id}")
+        return True
+    return False
+
+
+def delete_all(class_name: str) -> int:
+    """Hapus semua instance dari class tertentu."""
+    count = len(INSTANCES.get(class_name, {}))
+    INSTANCES[class_name] = {}
+    return count
+
+
+# =============================================================================
+# RELATIONSHIP MANAGEMENT
+# =============================================================================
+
+{% for rel in relationships %}
+# {{ rel.id }}: {{ rel.fromClass }} -> {{ rel.toClass }} ({{ rel.meaning }})
+# Multiplicity: {{ rel.multiplicity }}
+{% endfor %}
+
+def relate(obj1: Any, obj2: Any, rel_id: str) -> bool:
+    """
+    OAL: relate <obj1> to <obj2> across <rel_id>
+    
+    Membuat relasi antara dua instance.
+    
+    Args:
+        obj1: Instance pertama
+        obj2: Instance kedua
+        rel_id: ID relasi (R1, R2, dst)
+    
+    Returns:
+        True jika berhasil
+    """
+    class1 = type(obj1).__name__
+    class2 = type(obj2).__name__
+    
+{% for rel in relationships %}
+    # {{ rel.id }}: {{ rel.fromClass }} {{ rel.meaning }} {{ rel.toClass }}
+    if rel_id == '{{ rel.id }}':
+        if class1 == '{{ rel.fromClass }}' and class2 == '{{ rel.toClass }}':
+{% if '..*' in rel.multiplicity or '*' in rel.multiplicity.split(':')[1] %}
+            # One-to-Many: {{ rel.fromClass }} has many {{ rel.toClass }}
+            slot_name = '_{{ rel.id }}_{{ rel.toClass|lower }}_list'
+            if hasattr(obj1, slot_name):
+                related_list = getattr(obj1, slot_name)
+                if obj2 not in related_list:
+                    related_list.append(obj2)
+{% else %}
+            # One-to-One: {{ rel.fromClass }} has one {{ rel.toClass }}
+            slot_name = '_{{ rel.id }}_{{ rel.toClass|lower }}'
+            if hasattr(obj1, slot_name):
+                setattr(obj1, slot_name, obj2)
+{% endif %}
+            # Set reverse relationship
+            reverse_slot = '_{{ rel.id }}_{{ rel.fromClass|lower }}'
+            if hasattr(obj2, reverse_slot):
+                setattr(obj2, reverse_slot, obj1)
+            print(f"[RUNTIME] Related {class1}:{obj1.id} to {class2}:{obj2.id} across {{ rel.id }}")
+            return True
+        elif class1 == '{{ rel.toClass }}' and class2 == '{{ rel.fromClass }}':
+            # Reverse direction
+            return relate(obj2, obj1, rel_id)
+    
+{% endfor %}
+    print(f"[RUNTIME WARNING] Relationship {rel_id} not defined for {class1} <-> {class2}")
+    return False
+
+
+def unrelate(obj1: Any, obj2: Any, rel_id: str) -> bool:
+    """
+    OAL: unrelate <obj1> from <obj2> across <rel_id>
+    
+    Menghapus relasi antara dua instance.
+    """
+    class1 = type(obj1).__name__
+    class2 = type(obj2).__name__
+    
+{% for rel in relationships %}
+    if rel_id == '{{ rel.id }}':
+        if class1 == '{{ rel.fromClass }}' and class2 == '{{ rel.toClass }}':
+{% if '..*' in rel.multiplicity or '*' in rel.multiplicity.split(':')[1] %}
+            slot_name = '_{{ rel.id }}_{{ rel.toClass|lower }}_list'
+            if hasattr(obj1, slot_name):
+                related_list = getattr(obj1, slot_name)
+                if obj2 in related_list:
+                    related_list.remove(obj2)
+{% else %}
+            slot_name = '_{{ rel.id }}_{{ rel.toClass|lower }}'
+            if hasattr(obj1, slot_name):
+                setattr(obj1, slot_name, None)
+{% endif %}
+            reverse_slot = '_{{ rel.id }}_{{ rel.fromClass|lower }}'
+            if hasattr(obj2, reverse_slot):
+                setattr(obj2, reverse_slot, None)
+            print(f"[RUNTIME] Unrelated {class1}:{obj1.id} from {class2}:{obj2.id} across {{ rel.id }}")
+            return True
+    
+{% endfor %}
+    return False
+
+
+def get_related_one(instance: Any, rel_id: str, target_class: str) -> Optional[Any]:
+    """
+    OAL: select one <target_class> related by <instance>-><target_class>[<rel_id>]
+    
+    Navigasi ke satu instance terkait.
+    """
+    slot_name = f'_{rel_id}_{target_class.lower()}'
+    if hasattr(instance, slot_name):
+        return getattr(instance, slot_name)
+    return None
+
+
+def get_related_many(instance: Any, rel_id: str, target_class: str) -> List[Any]:
+    """
+    OAL: select many <target_class> related by <instance>-><target_class>[<rel_id>]
+    
+    Navigasi ke banyak instance terkait.
+    """
+    slot_name = f'_{rel_id}_{target_class.lower()}_list'
+    if hasattr(instance, slot_name):
+        return list(getattr(instance, slot_name))
+    return []
+
+
+# =============================================================================
+# EVENT SYSTEM
+# =============================================================================
+
+def generate_event(target: Any, event_name: str, data: Optional[Dict] = None) -> None:
+    """
+    OAL: generate <event_name> to <target>
+    
+    Generate event ke instance target.
+    """
+    event = {
+        'target': target,
+        'target_class': type(target).__name__,
+        'target_id': target.id,
+        'name': event_name,
+        'data': data or {},
+        'timestamp': datetime.now()
+    }
+    EVENT_QUEUE.append(event)
+    print(f"[EVENT] Generated '{event_name}' to {type(target).__name__}:{target.id}")
+
+
+def register_event_handler(class_name: str, event_name: str, handler: Callable) -> None:
+    """Register handler untuk event tertentu."""
+    if class_name not in EVENT_HANDLERS:
+        EVENT_HANDLERS[class_name] = {}
+    EVENT_HANDLERS[class_name][event_name] = handler
+
+
+def process_events() -> int:
+    """Process semua event dalam queue."""
+    processed = 0
+    while EVENT_QUEUE:
+        event = EVENT_QUEUE.pop(0)
+        class_name = event['target_class']
+        event_name = event['name']
+        
+        if class_name in EVENT_HANDLERS and event_name in EVENT_HANDLERS[class_name]:
+            handler = EVENT_HANDLERS[class_name][event_name]
+            try:
+                handler(event['target'], event['data'])
+                processed += 1
+            except Exception as e:
+                print(f"[EVENT ERROR] {class_name}.{event_name}: {e}")
+        else:
+            print(f"[EVENT] No handler for {class_name}.{event_name}")
+    
+    return processed
+
+
+def clear_events() -> None:
+    """Clear event queue."""
+    EVENT_QUEUE.clear()
+
+
+# =============================================================================
+# TIMER SYSTEM
+# =============================================================================
+
+def create_timer(target: Any, duration_seconds: int, event_name: str) -> str:
+    """
+    OAL: create timer <duration> for <event_name> to <target>
+    
+    Membuat timer yang akan generate event setelah duration tertentu.
+    
+    Returns:
+        Timer ID
+    """
+    timer_id = f"T_{type(target).__name__}_{target.id}_{event_name}"
+    
+    TIMER_REGISTRY[timer_id] = {
+        'target': target,
+        'target_class': type(target).__name__,
+        'target_id': target.id,
+        'duration': duration_seconds,
+        'event_name': event_name,
+        'created_at': datetime.now(),
+        'expires_at': datetime.now() + timedelta(seconds=duration_seconds),
+        'active': True
+    }
+    
+    print(f"[TIMER] Created {timer_id}: {duration_seconds}s -> '{event_name}'")
+    return timer_id
+
+
+def cancel_timer(target: Any, event_name: str = None) -> bool:
+    """
+    OAL: cancel timer for <event_name> to <target>
+    
+    Membatalkan timer.
+    """
+    cancelled = False
+    for timer_id, timer in list(TIMER_REGISTRY.items()):
+        if timer['target'] is target:
+            if event_name is None or timer['event_name'] == event_name:
+                timer['active'] = False
+                del TIMER_REGISTRY[timer_id]
+                print(f"[TIMER] Cancelled {timer_id}")
+                cancelled = True
+    return cancelled
+
+
+def check_expired_timers() -> List[str]:
+    """Check dan trigger expired timers."""
+    now = datetime.now()
+    expired = []
+    
+    for timer_id, timer in list(TIMER_REGISTRY.items()):
+        if timer['active'] and timer['expires_at'] <= now:
+            # Generate event
+            generate_event(timer['target'], timer['event_name'], {
+                'timer_id': timer_id,
+                'expired_at': now
+            })
+            expired.append(timer_id)
+            del TIMER_REGISTRY[timer_id]
+    
+    return expired
+
+
+# =============================================================================
+# UTILITY FUNCTIONS
+# =============================================================================
+
+def get_instance_count(class_name: str = None) -> Dict[str, int]:
+    """Dapatkan jumlah instance per class."""
+    if class_name:
+        return {class_name: len(INSTANCES.get(class_name, {}))}
+    return {name: len(instances) for name, instances in INSTANCES.items()}
+
+
+def print_system_status() -> None:
+    """Print status sistem."""
+    print("\n" + "=" * 50)
+    print("SYSTEM STATUS")
+    print("=" * 50)
+    
+    print("\nInstances:")
+    for class_name, instances in INSTANCES.items():
+        if instances:
+            print(f"  {class_name}: {len(instances)}")
+            for inst in instances.values():
+                print(f"    - ID:{inst.id}")
+    
+    print(f"\nEvent Queue: {len(EVENT_QUEUE)} events")
+    print(f"Active Timers: {len(TIMER_REGISTRY)} timers")
+    print("=" * 50 + "\n")
+
+
+def reset_system() -> None:
+    """Reset seluruh sistem ke kondisi awal."""
+    for class_name in INSTANCES:
+        INSTANCES[class_name] = {}
+    reset_all_counters()
+    EVENT_QUEUE.clear()
+    TIMER_REGISTRY.clear()
+    EVENT_HANDLERS.clear()
+    print("[RUNTIME] System reset complete.")
+
+
+# =============================================================================
+# INITIALIZATION
+# =============================================================================
+
+def initialize() -> None:
+    """Initialize runtime system."""
+    print("[RUNTIME] xtUML Runtime Environment initialized.")
+    print(f"[RUNTIME] Classes registered: {list(INSTANCES.keys())}")

@@ -1,0 +1,308 @@
+{
+  "modelName": "PointOfSaleSystem",
+  "domain": {
+    "name": "PointOfSale",
+    "description": "POS system for retail"
+  },
+  "classes": [
+    {
+      "className": "Cashier",
+      "attributes": [
+        {
+          "name": "id",
+          "dataType": "int"
+        },
+        {
+          "name": "userId",
+          "dataType": "int"
+        },
+        {
+          "name": "cashierName",
+          "dataType": "string"
+        }
+      ],
+      "operations": [
+        {
+          "name": "createTransaction"
+        }
+      ]
+    },
+    {
+      "className": "Transaction",
+      "attributes": [
+        {
+          "name": "id",
+          "dataType": "int"
+        },
+        {
+          "name": "cashierId",
+          "dataType": "int"
+        },
+        {
+          "name": "receiptNumber",
+          "dataType": "string"
+        },
+        {
+          "name": "amountPaid",
+          "dataType": "int"
+        },
+        {
+          "name": "change",
+          "dataType": "int"
+        },
+        {
+          "name": "status",
+          "dataType": "string"
+        },
+        {
+          "name": "createdAt",
+          "dataType": "datetime"
+        }
+      ],
+      "operations": [
+        {
+          "name": "addItem"
+        },
+        {
+          "name": "removeItem"
+        },
+        {
+          "name": "calculateTotal"
+        },
+        {
+          "name": "finalize"
+        },
+        {
+          "name": "cancel"
+        }
+      ]
+    },
+    {
+      "className": "TransactionItem",
+      "attributes": [
+        {
+          "name": "id",
+          "dataType": "int"
+        },
+        {
+          "name": "transactionId",
+          "dataType": "int"
+        },
+        {
+          "name": "productId",
+          "dataType": "int"
+        },
+        {
+          "name": "priceAtSale",
+          "dataType": "int"
+        },
+        {
+          "name": "amount",
+          "dataType": "int"
+        }
+      ]
+    },
+    {
+      "className": "Product",
+      "attributes": [
+        {
+          "name": "id",
+          "dataType": "int"
+        },
+        {
+          "name": "productName",
+          "dataType": "string"
+        },
+        {
+          "name": "price",
+          "dataType": "int"
+        },
+        {
+          "name": "stock",
+          "dataType": "int"
+        }
+      ]
+    },
+    {
+      "className": "User",
+      "attributes": [
+        {
+          "name": "userId",
+          "dataType": "int"
+        },
+        {
+          "name": "username",
+          "dataType": "string"
+        },
+        {
+          "name": "passwordHash",
+          "dataType": "string"
+        },
+        {
+          "name": "roleId",
+          "dataType": "int"
+        }
+      ],
+      "operations": [
+        {
+          "name": "changePassword"
+        },
+        {
+          "name": "hasPermission"
+        }
+      ]
+    },
+    {
+      "className": "Role",
+      "attributes": [
+        {
+          "name": "id",
+          "dataType": "int"
+        },
+        {
+          "name": "rolename",
+          "dataType": "string"
+        },
+        {
+          "name": "permission",
+          "dataType": "string[]"
+        }
+      ]
+    },
+    {
+      "className": "Session",
+      "attributes": [
+        {
+          "name": "id",
+          "dataType": "int"
+        },
+        {
+          "name": "userId",
+          "dataType": "int"
+        },
+        {
+          "name": "expireDate",
+          "dataType": "date"
+        }
+      ],
+      "operations": [
+        {
+          "name": "isValid"
+        },
+        {
+          "name": "logout"
+        }
+      ]
+    },
+    {
+      "className": "PurchaseOrder",
+      "attributes": [
+        {
+          "name": "id",
+          "dataType": "int"
+        },
+        {
+          "name": "supplierId",
+          "dataType": "int"
+        },
+        {
+          "name": "orderDate",
+          "dataType": "date"
+        },
+        {
+          "name": "status",
+          "dataType": "enum"
+        },
+        {
+          "name": "total",
+          "dataType": "int"
+        }
+      ],
+      "operations": [
+        {
+          "name": "createOrder"
+        },
+        {
+          "name": "cancelOrder"
+        },
+        {
+          "name": "receiveOrder"
+        }
+      ]
+    },
+    {
+      "className": "Supplier",
+      "attributes": [
+        {
+          "name": "id",
+          "dataType": "int"
+        },
+        {
+          "name": "supplierName",
+          "dataType": "string"
+        },
+        {
+          "name": "contact",
+          "dataType": "string"
+        }
+      ],
+      "operations": [
+        {
+          "name": "supplyProduct"
+        }
+      ]
+    },
+    {
+      "className": "Product",
+      "attributes": [
+        {
+          "name": "id",
+          "dataType": "int"
+        },
+        {
+          "name": "productName",
+          "dataType": "string"
+        },
+        {
+          "name": "price",
+          "dataType": "int"
+        },
+        {
+          "name": "stock",
+          "dataType": "int"
+        }
+      ],
+      "operations": [
+        {
+          "name": "updateStock"
+        },
+        {
+          "name": "getStock"
+        }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "R1",
+      "fromClass": "Cashier",
+      "toClass": "Transaction",
+      "multiplicity": "1:0..*",
+      "meaning": "creates"
+    },
+    {
+      "id": "R2",
+      "fromClass": "Transaction",
+      "toClass": "TransactionItem",
+      "multiplicity": "1:1..*",
+      "meaning": "contains"
+    },
+    {
+      "id": "R3",
+      "fromClass": "TransactionItem",
+      "toClass": "Product",
+      "multiplicity": "* : 1",
+      "meaning": "refers to"
+    }
+  ]
+}

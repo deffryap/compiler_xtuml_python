@@ -1,0 +1,131 @@
+{
+  "modelName": "LibraryManagementSystem",
+  "domain": {
+    "name": "Library",
+    "description": "Sistem manajemen perpustakaan untuk peminjaman buku"
+  },
+  "classes": [
+    {
+      "className": "Member",
+      "attributes": [
+        { "name": "id", "dataType": "int" },
+        { "name": "name", "dataType": "string" },
+        { "name": "email", "dataType": "string" },
+        { "name": "phone", "dataType": "string" },
+        { "name": "membershipDate", "dataType": "date" },
+        { "name": "isActive", "dataType": "bool" }
+      ],
+      "operations": [
+        { "name": "borrowBook" },
+        { "name": "returnBook" },
+        { "name": "viewBorrowHistory" }
+      ]
+    },
+    {
+      "className": "Book",
+      "attributes": [
+        { "name": "id", "dataType": "int" },
+        { "name": "title", "dataType": "string" },
+        { "name": "author", "dataType": "string" },
+        { "name": "isbn", "dataType": "string" },
+        { "name": "category", "dataType": "string" },
+        { "name": "totalCopies", "dataType": "int" },
+        { "name": "availableCopies", "dataType": "int" }
+      ],
+      "operations": [
+        { "name": "checkAvailability" },
+        { "name": "updateStock" }
+      ]
+    },
+    {
+      "className": "Loan",
+      "attributes": [
+        { "name": "id", "dataType": "int" },
+        { "name": "memberId", "dataType": "int" },
+        { "name": "bookId", "dataType": "int" },
+        { "name": "borrowDate", "dataType": "date" },
+        { "name": "dueDate", "dataType": "date" },
+        { "name": "returnDate", "dataType": "date" },
+        { "name": "status", "dataType": "string" },
+        { "name": "fine", "dataType": "int" }
+      ],
+      "operations": [
+        { "name": "calculateFine" },
+        { "name": "extendLoan" },
+        { "name": "markReturned" }
+      ]
+    },
+    {
+      "className": "Librarian",
+      "attributes": [
+        { "name": "id", "dataType": "int" },
+        { "name": "name", "dataType": "string" },
+        { "name": "employeeId", "dataType": "string" }
+      ],
+      "operations": [
+        { "name": "processLoan" },
+        { "name": "processReturn" },
+        { "name": "addBook" }
+      ]
+    },
+    {
+      "className": "Category",
+      "attributes": [
+        { "name": "id", "dataType": "int" },
+        { "name": "name", "dataType": "string" },
+        { "name": "description", "dataType": "string" }
+      ]
+    },
+    {
+      "className": "Reservation",
+      "attributes": [
+        { "name": "id", "dataType": "int" },
+        { "name": "memberId", "dataType": "int" },
+        { "name": "bookId", "dataType": "int" },
+        { "name": "reservationDate", "dataType": "date" },
+        { "name": "status", "dataType": "string" }
+      ],
+      "operations": [
+        { "name": "cancel" },
+        { "name": "fulfill" }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "R1",
+      "fromClass": "Member",
+      "toClass": "Loan",
+      "multiplicity": "1:0..*",
+      "meaning": "borrows"
+    },
+    {
+      "id": "R2",
+      "fromClass": "Book",
+      "toClass": "Loan",
+      "multiplicity": "1:0..*",
+      "meaning": "is borrowed in"
+    },
+    {
+      "id": "R3",
+      "fromClass": "Librarian",
+      "toClass": "Loan",
+      "multiplicity": "1:0..*",
+      "meaning": "processes"
+    },
+    {
+      "id": "R4",
+      "fromClass": "Member",
+      "toClass": "Reservation",
+      "multiplicity": "1:0..*",
+      "meaning": "reserves"
+    },
+    {
+      "id": "R5",
+      "fromClass": "Book",
+      "toClass": "Reservation",
+      "multiplicity": "1:0..*",
+      "meaning": "is reserved in"
+    }
+  ]
+}

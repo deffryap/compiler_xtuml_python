@@ -1,0 +1,150 @@
+{
+  "modelName": "VendingMachineSystem",
+  "domain": {
+    "name": "VendingLogic",
+    "description": "Mengelola logika utama mesin penjual otomatis."
+  },
+  "classes": [
+    {
+      "className": "VendingMachine",
+      "attributes": [
+        { "name": "id_mesin", "dataType": "string" },
+        { "name": "lokasi", "dataType": "string" },
+        { "name": "saldoSaatIni", "dataType": "int", "initialValue": 0 },
+        { "name": "pilihanSlot", "dataType": "string" }
+      ]
+    },
+    {
+      "className": "SlotProduk",
+      "attributes": [
+        { "name": "id_slot", "dataType": "string" },
+        { "name": "harga", "dataType": "int" },
+        { "name": "stok", "dataType": "int" }
+      ]
+    },
+    {
+      "className": "Produk",
+      "attributes": [
+        { "name": "id_produk", "dataType": "int" },
+        { "name": "nama", "dataType": "string" },
+        { "name": "deskripsi", "dataType": "string" }
+      ]
+    }
+  ],
+  "relationships": [
+    {
+      "id": "R1",
+      "verbPhrase": "Manages",
+      "fromClass": "VendingMachine",
+      "toClass": "SlotProduk",
+      "multiplicity": "1..*"
+    },
+    {
+      "id": "R2",
+      "verbPhrase": "Contains",
+      "fromClass": "SlotProduk",
+      "toClass": "Produk",
+      "multiplicity": "1..1"
+    }
+  ],
+  "stateMachine": {
+    "class": "VendingMachine",
+    "initialState": "Idle",
+    "states": [
+      { "name": "Idle" },
+      { "name": "MenerimaUang" },
+      { "name": "UangKurang" },
+      { "name": "StokHabis" },
+      { "name": "MengeluarkanProduk" },
+      { "name": "MemberiKembalian" }
+    ],
+    "transitions": [
+      {
+        "fromState": "Idle",
+        "toState": "MenerimaUang",
+        "event": "masukkan_uang(jumlah)",
+        "actions": [
+          "self.saldoSaatIni += jumlah",
+          "Layar.tampilkanSaldo(self.saldoSaatIni)"
+        ]
+      },
+      {
+        "fromState": "MenerimaUang",
+        "toState": "MenerimaUang",
+        "event": "masukkan_uang(jumlah)",
+        "actions": [
+          "self.saldoSaatIni += jumlah",
+          "Layar.tampilkanSaldo(self.saldoSaatIni)"
+        ]
+      },
+      {
+        "fromState": "MenerimaUang",
+        "toState": "MemberiKembalian",
+        "event": "tombol_batal_ditekan",
+        "actions": ["Layar.tampilkanPesan(\"Transaksi dibatalkan\")"]
+      },
+      {
+        "fromState": "MenerimaUang",
+        "toState": "StokHabis",
+        "event": "pilih_produk(id_slot)",
+        "guard": "CekStok(id_slot) == 0",
+        "actions": [
+          "self.pilihanSlot = id_slot",
+          "System.startTimer(\"timer_pesan_selesai\", 3000)"
+        ]
+      },
+      {
+        "fromState": "MenerimaUang",
+        "toState": "UangKurang",
+        "event": "pilih_produk(id_slot)",
+        "guard": "CekHarga(id_slot) > self.saldoSaatIni",
+        "actions": [
+          "self.pilihanSlot = id_slot",
+          "System.startTimer(\"timer_pesan_selesai\", 3000)"
+        ]
+      },
+      {
+        "fromState": "MenerimaUang",
+        "toState": "MengeluarkanProduk",
+        "event": "pilih_produk(id_slot)",
+        "guard": "CekStok(id_slot) > 0 && CekHarga(id_slot) <= self.saldoSaatIni",
+        "actions": [
+          "self.pilihanSlot = id_slot",
+          "harga = CekHarga(id_slot)",
+          "self.saldoSaatIni -= harga",
+          "slot = self.findSlot(id_slot)",
+          "slot.stok -= 1",
+          "Dispenser.keluarkanProduk(id_slot)"
+        ]
+      },
+      {
+        "fromState": "UangKurang",
+        "toState": "MenerimaUang",
+        "event": "timer_pesan_selesai",
+        "actions": ["Layar.tampilkanSaldo(self.saldoSaatIni)"]
+      },
+      {
+        "fromState": "StokHabis",
+        "toState": "MenerimaUang",
+        "event": "timer_pesan_selesai",
+        "actions": ["Layar.tampilkanSaldo(self.saldoSaatIni)"]
+      },
+      {
+        "fromState": "MengeluarkanProduk",
+        "toState": "MemberiKembalian",
+        "event": "produk_berhasil_dikeluarkan",
+        "actions": ["Layar.tampilkanPesan(\"Terima Kasih\")"]
+      },
+      {
+        "fromState": "MemberiKembalian",
+        "toState": "Idle",
+        "event": "kembalian_berhasil_dikeluarkan",
+        "actions": [
+          "self.saldoSaatIni = 0",
+          "self.pilihanSlot = null",
+          "Layar.tampilkanPesan(\"Silakan Masukkan Uang\")"
+        ]
+      }
+    ]
+  }
+}

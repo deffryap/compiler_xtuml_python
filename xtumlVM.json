@@ -1,0 +1,477 @@
+{
+  "type": "subsystem",
+  "sub_id": "s_vend",
+  "sub_name": "smart_vending_qris",
+  "model": [
+    {
+      "type": "class",
+      "class_id": "VM1",
+      "class_name": "VendingMachine",
+      "KL": "vm",
+      "attributes": [
+        {"attribute_type": "descriptive_attribute", "attribute_name": "currentState", "data_type": "string", "default_value": "Idle"},
+        {"attribute_type": "descriptive_attribute", "attribute_name": "selectedProductCode", "data_type": "string", "default_value": null},
+        {"attribute_type": "descriptive_attribute", "attribute_name": "balance", "data_type": "real", "default_value": 0.0},
+        {"attribute_type": "referential_attribute", "attribute_name": "paymentId", "data_type": "id", "default_value": null},
+        {"attribute_type": "referential_attribute", "attribute_name": "transactionId", "data_type": "id", "default_value": null}
+      ],
+      "states": [
+        {
+          "state_id": "S1",
+          "state_name": "Idle",
+          "state_value": "Idle",
+          "state_type": "string",
+          "state_event": ["ProductCodeEntered", "onIdle"],
+          "transitions": [
+            {"event": "ProductCodeEntered", "target_state": "CheckingStock", "action": "handleSelection"}
+          ]
+        },
+        {
+          "state_id": "S2",
+          "state_name": "CheckingStock",
+          "state_value": "CheckingStock",
+          "state_type": "string",
+          "state_event": ["StockAvailable", "StockEmpty", "onCheckingStock"],
+          "transitions": [
+            {"event": "StockAvailable", "target_state": "GeneratingQR", "action": "initiatePayment"},
+            {"event": "StockEmpty", "target_state": "OutOfStockError", "action": "handleStockError"}
+          ]
+        },
+        {
+          "state_id": "S3",
+          "state_name": "GeneratingQR",
+          "state_value": "GeneratingQR",
+          "state_type": "string",
+          "state_event": ["QRGenerated", "onGeneratingQR"],
+          "transitions": [
+            {"event": "QRGenerated", "target_state": "WaitingForPayment", "action": "showQRPage"}
+          ]
+        },
+        {
+          "state_id": "S4",
+          "state_name": "WaitingForPayment",
+          "state_value": "WaitingForPayment",
+          "state_type": "string",
+          "state_event": ["PaymentSuccess", "PaymentFail", "UserCancel", "onWaitingForPayment"],
+          "transitions": [
+            {"event": "PaymentSuccess", "target_state": "DispensingItem", "action": "dispenseItem"},
+            {"event": "PaymentFail", "target_state": "PaymentError", "action": "handlePaymentError"},
+            {"event": "UserCancel", "target_state": "OrderCancelled", "action": "cancelOrder"}
+          ]
+        },
+        {
+          "state_id": "S5",
+          "state_name": "DispensingItem",
+          "state_value": "DispensingItem",
+          "state_type": "string",
+          "state_event": ["ItemDispensed", "onDispensingItem"],
+          "transitions": [
+            {"event": "ItemDispensed", "target_state": "ReturningChange", "action": "returnChange"}
+          ]
+        },
+        {
+          "state_id": "S6",
+          "state_name": "ReturningChange",
+          "state_value": "ReturningChange",
+          "state_type": "string",
+          "state_event": ["ChangeReturned", "onReturningChange"],
+          "transitions": [
+            {"event": "ChangeReturned", "target_state": "Idle", "action": "resetMachine"}
+          ]
+        },
+        {
+          "state_id": "S7",
+          "state_name": "OutOfStockError",
+          "state_value": "OutOfStockError",
+          "state_type": "string",
+          "state_event": ["ErrorHandled"],
+          "transitions": [
+            {"event": "ErrorHandled", "target_state": "Idle", "action": "resetMachine"}
+          ]
+        },
+        {
+          "state_id": "S8",
+          "state_name": "PaymentError",
+          "state_value": "PaymentError",
+          "state_type": "string",
+          "state_event": ["ErrorHandled"],
+          "transitions": [
+            {"event": "ErrorHandled", "target_state": "Idle", "action": "resetMachine"}
+          ]
+        },
+        {
+          "state_id": "S9",
+          "state_name": "OrderCancelled",
+          "state_value": "OrderCancelled",
+          "state_type": "string",
+          "state_event": ["CancelledHandled"],
+          "transitions": [
+            {"event": "CancelledHandled", "target_state": "Idle", "action": "resetMachine"}
+          ]
+        }
+      ],
+      "actions": [
+        {
+          "action_name": "handleSelection",
+          "category": ["object", "attribute", "signaling"],
+          "pseudocode": "handleSelection(productCode) {\n  selectedProduct = Product::find(productCode);\n  if selectedProduct == null then\n    Display::showError(\"Invalid product code\");\n    send Event ErrorHandled;\n  else if selectedProduct.stock > 0 then\n    selectedProductCode = productCode;\n    send Event StockAvailable;\n  else\n    send Event StockEmpty;\n  endif\n}"
+        },
+        {
+          "action_name": "initiatePayment",
+          "category": ["object", "attribute", "signaling"],
+          "pseudocode": "initiatePayment() {\n  payment = create Payment;\n  payment.amount = Product::find(selectedProductCode).price;\n  payment.qrisCode = QRISService::createQR(payment.amount, payment.paymentId);\n  payment.status = 'PENDING';\n  payment.timestamp = now();\n  paymentId = payment.paymentId;\n  TouchscreenInterface::Display.showQRPage(Product::find(selectedProductCode).name, payment.amount, payment.qrisCode);\n  send Event QRGenerated;\n}"
+        },
+        {
+          "action_name": "showQRPage",
+          "category": ["signaling"],
+          "pseudocode": "showQRPage() {\n  /* handled by TouchscreenInterface.Display as part of initiatePayment */\n}"
+        },
+        {
+          "action_name": "verifyPayment",
+          "category": ["object", "signaling"],
+          "pseudocode": "verifyPayment() {\n  payment = Payment::find(paymentId);\n  if QRISService::validatePayment(payment.qrisCode) then\n    payment.status = 'SUCCESS';\n    send Event PaymentSuccess;\n  else\n    payment.status = 'FAILED';\n    send Event PaymentFail;\n  endif\n}"
+        },
+        {
+          "action_name": "dispenseItem",
+          "category": ["object", "attribute", "signaling"],
+          "pseudocode": "dispenseItem() {\n  p = Product::find(selectedProductCode);\n  Product::reduceStock(p.productCode);\n  Dispenser::activateMotor(p.productCode);\n  Transaction::create({productName: p.name, amount: p.price, paymentStatus: 'SUCCESS', transactionTime: now()});\n  TouchscreenInterface::Display.showSuccess();\n  send Event ItemDispensed;\n}"
+        },
+        {
+          "action_name": "handlePaymentError",
+          "category": ["attribute", "signaling"],
+          "pseudocode": "handlePaymentError() {\n  payment = Payment::find(paymentId);\n  payment.status = 'FAILED';\n  TouchscreenInterface::Display.showError(\"Payment failed. Please retry.\");\n  send Event ErrorHandled;\n}"
+        },
+        {
+          "action_name": "cancelOrder",
+          "category": ["object", "signaling"],
+          "pseudocode": "cancelOrder() {\n  payment = Payment::find(paymentId);\n  if payment != null then delete payment; endif\n  TouchscreenInterface::Display.showMessage('Order cancelled');\n  send Event CancelledHandled;\n}"
+        },
+        {
+          "action_name": "handleStockError",
+          "category": ["signaling"],
+          "pseudocode": "handleStockError() {\n  TouchscreenInterface::Display.showError('Out of stock');\n  send Event ErrorHandled;\n}"
+        },
+        {
+          "action_name": "returnChange",
+          "category": ["attribute", "signaling"],
+          "pseudocode": "returnChange() {\n  balance = 0;\n  TouchscreenInterface::Display.showMessage('Returning change');\n  send Event ChangeReturned;\n}"
+        },
+        {
+          "action_name": "resetMachine",
+          "category": ["attribute", "signaling"],
+          "pseudocode": "resetMachine() {\n  selectedProductCode = null;\n  paymentId = null;\n  transactionId = null;\n  currentState = 'Idle';\n  TouchscreenInterface::Display.showMessage('Ready for next order');\n}"
+        }
+      ]
+    },
+    {
+      "type": "class",
+      "class_id": "P1",
+      "class_name": "Product",
+      "KL": "prd",
+      "attributes": [
+        {"attribute_type": "naming_attribute", "attribute_name": "productCode", "data_type": "string"},
+        {"attribute_type": "descriptive_attribute", "attribute_name": "name", "data_type": "string"},
+        {"attribute_type": "descriptive_attribute", "attribute_name": "price", "data_type": "real"},
+        {"attribute_type": "descriptive_attribute", "attribute_name": "stock", "data_type": "integer"}
+      ],
+      "states": [],
+      "actions": [
+        {
+          "action_name": "checkStock",
+          "category": ["attribute"],
+          "pseudocode": "checkStock(productCode) { p = Product::find(productCode); return p.stock > 0; }"
+        },
+        {
+          "action_name": "reduceStock",
+          "category": ["attribute"],
+          "pseudocode": "reduceStock(productCode) { p = Product::find(productCode); if p.stock > 0 then p.stock = p.stock - 1; InventoryService::updateStock(productCode, p.stock); endif }"
+        }
+      ]
+    },
+    {
+      "type": "class",
+      "class_id": "PAY1",
+      "class_name": "Payment",
+      "KL": "pay",
+      "attributes": [
+        {"attribute_type": "naming_attribute", "attribute_name": "paymentId", "data_type": "id"},
+        {"attribute_type": "descriptive_attribute", "attribute_name": "qrisCode", "data_type": "string"},
+        {"attribute_type": "descriptive_attribute", "attribute_name": "amount", "data_type": "real"},
+        {"attribute_type": "descriptive_attribute", "attribute_name": "status", "data_type": "string", "default_value": "PENDING"},
+        {"attribute_type": "descriptive_attribute", "attribute_name": "timestamp", "data_type": "datetime"}
+      ],
+      "states": [],
+      "actions": [
+        {
+          "action_name": "generateQRIS",
+          "category": ["object", "signaling"],
+          "pseudocode": "generateQRIS(amount) { paymentId = newId(); q = QRISService::createQR(amount, paymentId); qrisCode = q; return {paymentId: paymentId, qrisCode: qrisCode}; }"
+        },
+        {
+          "action_name": "verifyQRIS",
+          "category": ["object", "signaling"],
+          "pseudocode": "verifyQRIS(paymentId) { return QRISService::validatePayment(paymentId); }"
+        }
+      ]
+    },
+    {
+      "type": "class",
+      "class_id": "T1",
+      "class_name": "Transaction",
+      "KL": "txn",
+      "attributes": [
+        {"attribute_type": "naming_attribute", "attribute_name": "transactionId", "data_type": "id"},
+        {"attribute_type": "descriptive_attribute", "attribute_name": "productName", "data_type": "string"},
+        {"attribute_type": "descriptive_attribute", "attribute_name": "amount", "data_type": "real"},
+        {"attribute_type": "descriptive_attribute", "attribute_name": "paymentStatus", "data_type": "string"},
+        {"attribute_type": "descriptive_attribute", "attribute_name": "transactionTime", "data_type": "datetime"}
+      ],
+      "states": [],
+      "actions": [
+        {
+          "action_name": "logTransaction",
+          "category": ["object"],
+          "pseudocode": "logTransaction(details) { t = create Transaction; t.transactionId = newId(); t.productName = details.productName; t.amount = details.amount; t.paymentStatus = details.paymentStatus; t.transactionTime = now(); /* persist to log/db */ }"
+        }
+      ]
+    },
+    {
+      "type": "class",
+      "class_id": "UI1",
+      "class_name": "TouchscreenInterface",
+      "KL": "tsi",
+      "attributes": [],
+      "states": [],
+      "actions": [
+        {
+          "action_name": "displayScreen",
+          "category": ["signaling"],
+          "pseudocode": "displayScreen(mode, data) { if mode == 'selection' then Display::showMessage('Enter product code'); elseif mode == 'payment' then Display::showQRPage(data); elseif mode == 'success' then Display::showSuccess(); elseif mode == 'error' then Display::showErrorScreen(data); endif }"
+        },
+        {
+          "action_name": "receiveInput",
+          "category": ["signaling"],
+          "pseudocode": "receiveInput(code) { send Event ProductCodeEntered with code; }"
+        },
+        {
+          "action_name": "receiveQRResult",
+          "category": ["signaling"],
+          "pseudocode": "receiveQRResult(result) { if result == 'SUCCESS' then send Event PaymentSuccess; else send Event PaymentFail; endif }"
+        }
+      ]
+    },
+    {
+      "type": "class",
+      "class_id": "D1",
+      "class_name": "Display",
+      "KL": "disp",
+      "attributes": [
+        {"attribute_type": "descriptive_attribute", "attribute_name": "lastMessage", "data_type": "string"}
+      ],
+      "actions": [
+        {"action_name": "showMessage", "category": ["attribute"], "pseudocode": "showMessage(text) { lastMessage = text; /* render on screen */ }"},
+        {"action_name": "showQRPage", "category": ["attribute"], "pseudocode": "showQRPage(productName, amount, qrisCode) { lastMessage = productName + ' - Rp' + amount; /* render QR + info */ }"},
+        {"action_name": "showSuccess", "category": ["attribute"], "pseudocode": "showSuccess() { lastMessage = 'Thank you!'; /* show success UI */ }"},
+        {"action_name": "showErrorScreen", "category": ["attribute"], "pseudocode": "showErrorScreen(msg) { lastMessage = msg; /* show error UI */ }"}
+      ]
+    },
+    {
+      "type": "class",
+      "class_id": "K1",
+      "class_name": "Keypad",
+      "KL": "kpd",
+      "attributes": [
+        {"attribute_type": "descriptive_attribute", "attribute_name": "inputBuffer", "data_type": "string", "default_value": ""}
+      ],
+      "actions": [
+        {"action_name": "getInput", "category": ["attribute", "signaling"], "pseudocode": "getInput() { code = inputBuffer; send Event ProductCodeEntered with code; }"},
+        {"action_name": "pressCancel", "category": ["signaling"], "pseudocode": "pressCancel() { send Event UserCancel; }"}
+      ]
+    },
+    {
+      "type": "class",
+      "class_id": "QR1",
+      "class_name": "QRScanner",
+      "KL": "qr",
+      "attributes": [
+        {"attribute_type": "descriptive_attribute", "attribute_name": "scanResult", "data_type": "string", "default_value": null}
+      ],
+      "actions": [
+        {"action_name": "scanQR", "category": ["signaling"], "pseudocode": "scanQR() { /* passive: waits for QRISService callback */ }"},
+        {"action_name": "sendResult", "category": ["signaling"], "pseudocode": "sendResult(result) { if result == 'SUCCESS' then send Event PaymentSuccess; else send Event PaymentFail; endif }"}
+      ]
+    },
+    {
+      "type": "class",
+      "class_id": "DIS1",
+      "class_name": "Dispenser",
+      "KL": "dispns",
+      "attributes": [
+        {"attribute_type": "descriptive_attribute", "attribute_name": "motorState", "data_type": "string", "default_value": "IDLE"}
+      ],
+      "actions": [
+        {"action_name": "activateMotor", "category": ["signaling", "attribute"], "pseudocode": "activateMotor(productCode) { motorState = 'ACTIVE'; /* run motor to drop product */ }"},
+        {"action_name": "stopMotor", "category": ["attribute"], "pseudocode": "stopMotor() { motorState = 'IDLE'; }"}
+      ]
+    },
+    {
+      "type": "class",
+      "class_id": "QS1",
+      "class_name": "QRISService",
+      "KL": "qris",
+      "attributes": [
+        {"attribute_type": "descriptive_attribute", "attribute_name": "apiEndpoint", "data_type": "string"},
+        {"attribute_type": "descriptive_attribute", "attribute_name": "merchantId", "data_type": "string"}
+      ],
+      "actions": [
+        {"action_name": "createQR", "category": ["object"], "pseudocode": "createQR(amount, paymentId) { /* call external API to create QR */ return qrisCode; }"},
+        {"action_name": "validatePayment", "category": ["object"], "pseudocode": "validatePayment(paymentId) { /* poll or receive callback */ return 'SUCCESS'|'FAILED'; }"}
+      ]
+    },
+    {
+      "type": "class",
+      "class_id": "IS1",
+      "class_name": "InventoryService",
+      "KL": "inv",
+      "attributes": [
+        {"attribute_type": "descriptive_attribute", "attribute_name": "endpoint", "data_type": "string"},
+        {"attribute_type": "descriptive_attribute", "attribute_name": "machineId", "data_type": "string"}
+      ],
+      "actions": [
+        {"action_name": "getStockStatus", "category": ["object"], "pseudocode": "getStockStatus(productCode) { /* remote check */ return stockQty; }"},
+        {"action_name": "updateStock", "category": ["object"], "pseudocode": "updateStock(productCode, newQty) { /* remote update */ }"}
+      ]
+    },
+    {
+      "type": "class",
+      "class_id": "ED1",
+      "class_name": "EventDispatcher",
+      "KL": "ed",
+      "attributes": [],
+      "actions": [
+        {"action_name": "dispatchEvent", "category": ["signaling"], "pseudocode": "dispatchEvent(evt, payload) { /* route to subscribed listeners */ }"},
+        {"action_name": "subscribeListener", "category": ["object"], "pseudocode": "subscribeListener(evt, listener) { /* register callback */ }"}
+      ]
+    },
+    {
+      "type": "class",
+      "class_id": "CM1",
+      "class_name": "ControllerManager",
+      "KL": "ctrl",
+      "attributes": [],
+      "actions": [
+        {"action_name": "controlFlow", "category": ["object"], "pseudocode": "controlFlow(state, event) { /* enforce sequence: call actions and state transitions on VendingMachine */ }"},
+        {"action_name": "handleStateChange", "category": ["object"], "pseudocode": "handleStateChange(oldState, newState) { /* logging or additional checks */ }"}
+      ]
+    },
+    {
+      "type": "class",
+      "class_id": "EH1",
+      "class_name": "ErrorHandler",
+      "KL": "eh",
+      "attributes": [],
+      "actions": [
+        {"action_name": "handleStockError", "category": ["signaling"], "pseudocode": "handleStockError() { TouchscreenInterface::Display.showErrorScreen('Out of stock'); }"},
+        {"action_name": "handlePaymentError", "category": ["signaling"], "pseudocode": "handlePaymentError() { TouchscreenInterface::Display.showErrorScreen('Payment failed'); }"},
+        {"action_name": "handleCancel", "category": ["signaling"], "pseudocode": "handleCancel() { TouchscreenInterface::Display.showMessage('Order cancelled'); }"}
+      ]
+    },
+
+    {
+      "type": "association",
+      "name": "A1",
+      "class": [
+        {"class_id": "VM1", "class_name": "VendingMachine", "class_multiplicity": "1"},
+        {"class_id": "P1", "class_name": "Product", "class_multiplicity": "0..*"}
+      ]
+    },
+    {
+      "type": "association",
+      "name": "A2",
+      "class": [
+        {"class_id": "VM1", "class_name": "VendingMachine", "class_multiplicity": "1"},
+        {"class_id": "PAY1", "class_name": "Payment", "class_multiplicity": "0..1"}
+      ]
+    },
+    {
+      "type": "association",
+      "name": "A3",
+      "class": [
+        {"class_id": "PAY1", "class_name": "Payment", "class_multiplicity": "1"},
+        {"class_id": "T1", "class_name": "Transaction", "class_multiplicity": "0..*"}
+      ]
+    },
+    {
+      "type": "association",
+      "name": "A4",
+      "class": [
+        {"class_id": "VM1", "class_name": "VendingMachine", "class_multiplicity": "1"},
+        {"class_id": "UI1", "class_name": "TouchscreenInterface", "class_multiplicity": "1"}
+      ]
+    },
+    {
+      "type": "association",
+      "name": "A5",
+      "class": [
+        {"class_id": "UI1", "class_name": "TouchscreenInterface", "class_multiplicity": "1"},
+        {"class_id": "D1", "class_name": "Display", "class_multiplicity": "1"}
+      ]
+    },
+    {
+      "type": "association",
+      "name": "A6",
+      "class": [
+        {"class_id": "UI1", "class_name": "TouchscreenInterface", "class_multiplicity": "1"},
+        {"class_id": "K1", "class_name": "Keypad", "class_multiplicity": "1"}
+      ]
+    },
+    {
+      "type": "association",
+      "name": "A7",
+      "class": [
+        {"class_id": "UI1", "class_name": "TouchscreenInterface", "class_multiplicity": "1"},
+        {"class_id": "QR1", "class_name": "QRScanner", "class_multiplicity": "1"}
+      ]
+    },
+    {
+      "type": "association",
+      "name": "A8",
+      "class": [
+        {"class_id": "VM1", "class_name": "VendingMachine", "class_multiplicity": "1"},
+        {"class_id": "DIS1", "class_name": "Dispenser", "class_multiplicity": "1"}
+      ]
+    },
+    {
+      "type": "association",
+      "name": "A9",
+      "class": [
+        {"class_id": "VM1", "class_name": "VendingMachine", "class_multiplicity": "1"},
+        {"class_id": "QS1", "class_name": "QRISService", "class_multiplicity": "1"}
+      ]
+    },
+    {
+      "type": "association",
+      "name": "A10",
+      "class": [
+        {"class_id": "VM1", "class_name": "VendingMachine", "class_multiplicity": "1"},
+        {"class_id": "IS1", "class_name": "InventoryService", "class_multiplicity": "1"}
+      ]
+    },
+    {
+      "type": "association",
+      "name": "A11",
+      "class": [
+        {"class_id": "VM1", "class_name": "VendingMachine", "class_multiplicity": "1"},
+        {"class_id": "ED1", "class_name": "EventDispatcher", "class_multiplicity": "1"}
+      ]
+    },
+    {
+      "type": "association",
+      "name": "A12",
+      "class": [
+        {"class_id": "ED1", "class_name": "EventDispatcher", "class_multiplicity": "1"},
+        {"class_id": "CM1", "class_name": "ControllerManager", "class_multiplicity": "1"}
+      ]
+    }
+  ]
+}

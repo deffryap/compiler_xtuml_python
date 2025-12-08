@@ -1,0 +1,234 @@
+{#- Template GENERIC untuk generate Python class dari xtUML model -#}
+{#- Template ini bisa digunakan untuk SEMUA jenis sistem -#}
+"""
+{{ cls.className }} Class
+{{ '=' * (cls.className|length + 6) }}
+Generated from xtUML Model: {{ model.modelName if model else 'Unknown' }}
+Domain: {{ model.domain.name if model and model.domain else 'Unknown' }}
+"""
+
+from __future__ import annotations
+from typing import TYPE_CHECKING, Optional, List, Any, Dict
+from datetime import datetime, date
+
+# Import runtime
+from runtime import (
+    INSTANCES, 
+    next_id, 
+    select_one, 
+    select_many,
+    select_all,
+    relate, 
+    unrelate,
+    get_related_one,
+    get_related_many,
+    delete_instance, 
+    generate_event, 
+    create_timer,
+    cancel_timer
+)
+
+# Type checking imports untuk menghindari circular imports
+if TYPE_CHECKING:
+{% for rel in relationships %}
+{% if rel.target_class != cls.className %}
+    from {{ rel.target_class|lower }} import {{ rel.target_class }}
+{% endif %}
+{% endfor %}
+    pass
+
+
+class {{ cls.className }}:
+    """
+    {{ cls.className }} - Generated xtUML Class
+    
+    Attributes:
+{% for attr in cls.attributes %}
+        {{ attr.name }}: {{ attr.dataType }}
+{% endfor %}
+    
+    Relationships:
+{% for rel in relationships %}
+        {{ rel.rel_id }}: {{ rel.meaning }} -> {{ rel.target_class }}{% if rel.is_many %} (many){% endif %}
+
+{% endfor %}
+    """
+    
+    # Class-level constants
+    CLASS_NAME = '{{ cls.className }}'
+    
+    def __init__(self
+{%- for attr in cls.attributes -%}
+{%- if attr.name != 'id' -%}
+, {{ attr.name }}: {{ attr.dataType | python_type }} = {{ attr.dataType | default_value }}
+{%- endif -%}
+{%- endfor -%}
+):
+        """Initialize {{ cls.className }} instance."""
+        # Auto-generated ID
+        self.id: int = next_id('{{ cls.className }}')
+        
+        # Register to global instance storage
+        INSTANCES['{{ cls.className }}'][self.id] = self
+        
+        # Initialize attributes
+{% for attr in cls.attributes %}
+{% if attr.name != 'id' %}
+        self.{{ attr.name }}: {{ attr.dataType | python_type }} = {{ attr.name }}
+{% endif %}
+{% endfor %}
+        
+        # Relationship slots
+{% for rel in relationships %}
+{% if rel.is_many %}
+        self._{{ rel.rel_id }}_{{ rel.target_class|lower }}_list: List['{{ rel.target_class }}'] = []
+{% else %}
+        self._{{ rel.rel_id }}_{{ rel.target_class|lower }}: Optional['{{ rel.target_class }}'] = None
+{% endif %}
+{% endfor %}
+{% if not relationships %}
+        self._related: Dict[str, Any] = {}
+{% endif %}
+    
+    def __repr__(self) -> str:
+        return f"<{{ cls.className }} id={self.id}>"
+    
+    def __str__(self) -> str:
+        return f"{{ cls.className }}(id={self.id}{% for attr in cls.attributes[:2] if attr.name != 'id' %}, {{ attr.name }}={self.{{ attr.name }}}{% endfor %})"
+    
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert instance to dictionary."""
+        return {
+{% for attr in cls.attributes %}
+            '{{ attr.name }}': self.{{ attr.name }},
+{% endfor %}
+        }
+    
+    # ==================== RELATIONSHIP ACCESSORS ====================
+{% for rel in relationships %}
+    
+{% if rel.is_many %}
+    def get_{{ rel.target_class|lower }}_list(self) -> List['{{ rel.target_class }}']:
+        """Get related {{ rel.target_class }} instances via {{ rel.rel_id }} ({{ rel.meaning }})"""
+        return self._{{ rel.rel_id }}_{{ rel.target_class|lower }}_list.copy()
+    
+    def add_{{ rel.target_class|lower }}(self, instance: '{{ rel.target_class }}') -> None:
+        """Add related {{ rel.target_class }} via {{ rel.rel_id }}"""
+        if instance not in self._{{ rel.rel_id }}_{{ rel.target_class|lower }}_list:
+            self._{{ rel.rel_id }}_{{ rel.target_class|lower }}_list.append(instance)
+    
+    def remove_{{ rel.target_class|lower }}(self, instance: '{{ rel.target_class }}') -> None:
+        """Remove related {{ rel.target_class }} via {{ rel.rel_id }}"""
+        if instance in self._{{ rel.rel_id }}_{{ rel.target_class|lower }}_list:
+            self._{{ rel.rel_id }}_{{ rel.target_class|lower }}_list.remove(instance)
+    
+    def count_{{ rel.target_class|lower }}(self) -> int:
+        """Count related {{ rel.target_class }} instances via {{ rel.rel_id }}"""
+        return len(self._{{ rel.rel_id }}_{{ rel.target_class|lower }}_list)
+{% else %}
+    def get_{{ rel.target_class|lower }}(self) -> Optional['{{ rel.target_class }}']:
+        """Get related {{ rel.target_class }} via {{ rel.rel_id }} ({{ rel.meaning }})"""
+        return self._{{ rel.rel_id }}_{{ rel.target_class|lower }}
+    
+    def set_{{ rel.target_class|lower }}(self, instance: Optional['{{ rel.target_class }}']) -> None:
+        """Set related {{ rel.target_class }} via {{ rel.rel_id }}"""
+        self._{{ rel.rel_id }}_{{ rel.target_class|lower }} = instance
+    
+    def has_{{ rel.target_class|lower }}(self) -> bool:
+        """Check if has related {{ rel.target_class }} via {{ rel.rel_id }}"""
+        return self._{{ rel.rel_id }}_{{ rel.target_class|lower }} is not None
+{% endif %}
+{% endfor %}
+    
+    # ==================== OPERATIONS ====================
+{% for op in cls.operations %}
+    
+    def {{ op.name }}(self, *args, **kwargs) -> Any:
+        """
+        Operation: {{ op.name }}
+        
+        Generated stub - implement business logic here.
+        
+        OAL Pattern:
+            // Add your OAL-style logic
+            // select one/many ...
+            // create object instance ...
+            // relate ... across R# ...
+            // generate event ...
+        """
+        print(f"[{{ cls.className }} {self.id}] {{ op.name }}() called")
+        
+        # ===== IMPLEMENT YOUR LOGIC HERE =====
+        # Example patterns:
+        #
+        # Select related instance:
+        #   related = select_one('ClassName', id=some_id)
+        #
+        # Create new instance:
+        #   from classname import ClassName
+        #   new_obj = ClassName(attr1=val1, attr2=val2)
+        #
+        # Relate instances:
+        #   relate(self, other_obj, 'R#')
+        #
+        # Generate event:
+        #   generate_event(self, 'EVENT_NAME', {'data': value})
+        #
+        # Delete instance:
+        #   delete_instance(some_obj)
+        #
+        # =====================================
+        
+        return None
+{% endfor %}
+{% if not cls.operations %}
+    # No operations defined for this class
+    pass
+{% endif %}
+    
+    # ==================== INSTANCE MANAGEMENT ====================
+    
+    @classmethod
+    def find_by_id(cls, instance_id: int) -> Optional['{{ cls.className }}']:
+        """Find instance by ID."""
+        return INSTANCES.get('{{ cls.className }}', {}).get(instance_id)
+    
+    @classmethod
+    def find_all(cls) -> List['{{ cls.className }}']:
+        """Get all instances."""
+        return list(INSTANCES.get('{{ cls.className }}', {}).values())
+    
+    @classmethod
+    def find_where(cls, **criteria) -> List['{{ cls.className }}']:
+        """Find instances matching criteria."""
+        results = []
+        for instance in cls.find_all():
+            match = True
+            for key, value in criteria.items():
+                if getattr(instance, key, None) != value:
+                    match = False
+                    break
+            if match:
+                results.append(instance)
+        return results
+    
+    @classmethod
+    def find_first(cls, **criteria) -> Optional['{{ cls.className }}']:
+        """Find first instance matching criteria."""
+        results = cls.find_where(**criteria)
+        return results[0] if results else None
+    
+    @classmethod
+    def count(cls) -> int:
+        """Count all instances."""
+        return len(INSTANCES.get('{{ cls.className }}', {}))
+    
+    def delete(self) -> None:
+        """Delete this instance."""
+        delete_instance(self)
+    
+    def update(self, **kwargs) -> None:
+        """Update attributes."""
+        for key, value in kwargs.items():
+            if hasattr(self, key) and key != 'id':
+                setattr(self, key, value)

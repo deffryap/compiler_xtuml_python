@@ -1,0 +1,798 @@
+#!/usr/bin/env python3
+"""
+{{ model.modelName if model else 'xtUML Generated System' }}
+{{ '=' * ((model.modelName if model else 'xtUML Generated System')|length) }}
+
+Domain: {{ model.domain.name if model and model.domain else 'Unknown' }}
+Description: {{ model.domain.description if model and model.domain else '' }}
+
+Sistem Interaktif Universal - Generated from xtUML Model.
+Compiler ini 100% DINAMIS dan bekerja untuk SEMUA model xtUML JSON.
+"""
+
+from __future__ import annotations
+import sys
+import os
+import inspect
+from datetime import datetime, date
+from typing import Any, Dict, List, Optional, Type
+
+# Import runtime
+from runtime import (
+    initialize,
+    INSTANCES,
+    select_one,
+    select_many,
+    select_all,
+    relate,
+    unrelate,
+    generate_event,
+    process_events,
+    print_system_status,
+    reset_system,
+    get_instance_count,
+    delete_instance as runtime_delete
+)
+
+# Import all generated classes
+{% for name in class_names %}
+from {{ name|lower }} import {{ name }}
+{% endfor %}
+
+
+# =============================================================================
+# MODEL METADATA (dari xtUML JSON)
+# =============================================================================
+
+MODEL_NAME = "{{ model.modelName if model else 'System' }}"
+DOMAIN_NAME = "{{ model.domain.name if model and model.domain else 'Unknown' }}"
+DOMAIN_DESC = "{{ model.domain.description if model and model.domain else '' }}"
+
+# Class registry untuk akses dinamis
+CLASS_REGISTRY: Dict[str, Type] = {
+{% for name in class_names %}
+    '{{ name }}': {{ name }},
+{% endfor %}
+}
+
+# Metadata kelas dari model xtUML
+CLASS_METADATA = {
+{% for cls in classes %}
+    '{{ cls.className }}': {
+        'attributes': [
+{% for attr in cls.attributes %}
+            {'name': '{{ attr.name }}', 'dataType': '{{ attr.dataType }}'},
+{% endfor %}
+        ],
+        'operations': [
+{% for op in cls.get('operations', []) %}
+            '{{ op.name }}',
+{% endfor %}
+        ],
+    },
+{% endfor %}
+}
+
+# Relasi dari model xtUML
+RELATIONSHIPS = [
+{% for rel in relationships %}
+    {'id': '{{ rel.id }}', 'fromClass': '{{ rel.fromClass }}', 'toClass': '{{ rel.toClass }}', 'multiplicity': '{{ rel.multiplicity }}', 'meaning': '{{ rel.meaning }}'},
+{% endfor %}
+]
+
+
+# =============================================================================
+# UTILITY FUNCTIONS
+# =============================================================================
+
+def clear_screen():
+    """Clear terminal screen."""
+    os.system('cls' if os.name == 'nt' else 'clear')
+
+
+def press_enter():
+    """Wait for user to press enter."""
+    input("\nTekan ENTER untuk melanjutkan...")
+
+
+def print_header(title: str):
+    """Print formatted header."""
+    print("\n" + "=" * 60)
+    print(f"  {title}")
+    print("=" * 60)
+
+
+def print_menu(options: list, show_back: bool = True):
+    """Print menu options."""
+    print()
+    for i, opt in enumerate(options, 1):
+        print(f"  [{i}] {opt}")
+    if show_back:
+        print(f"  [0] Kembali / Keluar")
+    print()
+
+
+def get_input(prompt: str, input_type: type = str, default=None, allow_empty: bool = False):
+    """Get validated input dari user."""
+    while True:
+        try:
+            suffix = f" [{default}]" if default is not None else ""
+            value = input(f"{prompt}{suffix}: ").strip()
+            
+            if value == "" and default is not None:
+                return default
+            if value == "" and allow_empty:
+                return None
+            if value == "":
+                print("  Input tidak boleh kosong!")
+                continue
+                
+            if input_type == int:
+                return int(value)
+            elif input_type == float:
+                return float(value)
+            elif input_type == bool:
+                return value.lower() in ('y', 'yes', 'true', '1', 'ya')
+            return value
+        except ValueError:
+            print(f"  [ERROR] Input harus berupa {input_type.__name__}")
+        except KeyboardInterrupt:
+            print("\n")
+            return default
+
+
+def get_type_default(dataType: str) -> Any:
+    """Get default value for a data type."""
+    defaults = {
+        'int': 0,
+        'string': '',
+        'bool': False,
+        'float': 0.0,
+        'date': None,
+        'datetime': None,
+        'enum': '',
+        'string[]': [],
+    }
+    return defaults.get(dataType.lower(), None)
+
+
+def convert_input(value: str, dataType: str) -> Any:
+    """Convert string input to appropriate type."""
+    if not value:
+        return get_type_default(dataType)
+    
+    dt = dataType.lower()
+    try:
+        if dt == 'int':
+            return int(value)
+        elif dt == 'float':
+            return float(value)
+        elif dt == 'bool':
+            return value.lower() in ('y', 'yes', 'true', '1', 'ya')
+        elif dt == 'date':
+            return datetime.strptime(value, '%Y-%m-%d').date() if value else None
+        elif dt == 'datetime':
+            return datetime.strptime(value, '%Y-%m-%d %H:%M:%S') if value else None
+        elif dt == 'string[]':
+            return [s.strip() for s in value.split(',')]
+        else:
+            return value
+    except:
+        return value
+
+
+def print_table(headers: List[str], rows: List[List[Any]], col_widths: List[int] = None):
+    """Print formatted table."""
+    if not col_widths:
+        col_widths = []
+        for i, h in enumerate(headers):
+            max_width = len(str(h))
+            for row in rows:
+                if i < len(row):
+                    max_width = max(max_width, len(str(row[i])[:30]))
+            col_widths.append(min(max_width + 2, 32))
+    
+    # Header
+    header_line = "  "
+    for h, w in zip(headers, col_widths):
+        header_line += f"{str(h):<{w}}"
+    print(header_line)
+    print("  " + "-" * (sum(col_widths)))
+    
+    # Rows
+    for row in rows:
+        row_line = "  "
+        for val, w in zip(row, col_widths):
+            display_val = str(val)[:w-2] if len(str(val)) > w-2 else str(val)
+            row_line += f"{display_val:<{w}}"
+        print(row_line)
+
+
+# =============================================================================
+# DYNAMIC CRUD OPERATIONS
+# =============================================================================
+
+def list_all_instances(class_name: str):
+    """List semua instance dari sebuah class."""
+    clear_screen()
+    print_header(f"DAFTAR {class_name.upper()}")
+    
+    cls = CLASS_REGISTRY.get(class_name)
+    if not cls:
+        print(f"  [ERROR] Class '{class_name}' tidak ditemukan!")
+        press_enter()
+        return
+    
+    instances = cls.find_all()
+    
+    if not instances:
+        print(f"\n  Belum ada data {class_name}.")
+        press_enter()
+        return
+    
+    # Get attributes dari metadata
+    metadata = CLASS_METADATA.get(class_name, {})
+    attrs = metadata.get('attributes', [])
+    
+    # Ambil max 5 atribut untuk display
+    display_attrs = [a['name'] for a in attrs[:5]]
+    
+    # Build table
+    headers = display_attrs
+    rows = []
+    for inst in instances:
+        row = []
+        for attr in display_attrs:
+            val = getattr(inst, attr, '')
+            row.append(val)
+        rows.append(row)
+    
+    print_table(headers, rows)
+    print(f"\n  Total: {len(instances)} data")
+    press_enter()
+
+
+def create_new_instance(class_name: str):
+    """Buat instance baru dari sebuah class."""
+    clear_screen()
+    print_header(f"BUAT {class_name.upper()} BARU")
+    
+    cls = CLASS_REGISTRY.get(class_name)
+    metadata = CLASS_METADATA.get(class_name, {})
+    attrs = metadata.get('attributes', [])
+    
+    if not cls:
+        print(f"  [ERROR] Class '{class_name}' tidak ditemukan!")
+        press_enter()
+        return None
+    
+    print("\n  Masukkan data (kosongkan untuk nilai default):\n")
+    
+    kwargs = {}
+    for attr in attrs:
+        name = attr['name']
+        dataType = attr['dataType']
+        
+        # Skip id karena auto-generated
+        if name == 'id':
+            continue
+        
+        # Show type hint
+        type_hint = f"({dataType})"
+        
+        # Get input
+        if dataType.lower() == 'bool':
+            value = input(f"  {name} {type_hint} (y/n): ").strip()
+        elif dataType.lower() == 'date':
+            value = input(f"  {name} {type_hint} (YYYY-MM-DD): ").strip()
+        elif dataType.lower() == 'datetime':
+            value = input(f"  {name} {type_hint} (YYYY-MM-DD HH:MM:SS): ").strip()
+        elif dataType.lower() == 'string[]':
+            value = input(f"  {name} {type_hint} (comma-separated): ").strip()
+        else:
+            value = input(f"  {name} {type_hint}: ").strip()
+        
+        # Convert and store
+        kwargs[name] = convert_input(value, dataType)
+    
+    try:
+        instance = cls(**kwargs)
+        print(f"\n  ✓ {class_name} berhasil dibuat dengan ID: {instance.id}")
+        return instance
+    except Exception as e:
+        print(f"\n  [ERROR] Gagal membuat {class_name}: {e}")
+        return None
+
+
+def view_instance_detail(class_name: str):
+    """Lihat detail sebuah instance."""
+    print(f"\n  Masukkan ID {class_name}:")
+    instance_id = get_input("  ID", int, 0)
+    
+    if instance_id == 0:
+        return
+    
+    cls = CLASS_REGISTRY.get(class_name)
+    if not cls:
+        print(f"  [ERROR] Class '{class_name}' tidak ditemukan!")
+        press_enter()
+        return
+    
+    instance = cls.find_by_id(instance_id)
+    if not instance:
+        print(f"\n  [ERROR] {class_name} dengan ID {instance_id} tidak ditemukan!")
+        press_enter()
+        return
+    
+    clear_screen()
+    print_header(f"DETAIL {class_name.upper()} #{instance_id}")
+    
+    # Print attributes
+    metadata = CLASS_METADATA.get(class_name, {})
+    attrs = metadata.get('attributes', [])
+    
+    print("\n  === Attributes ===")
+    for attr in attrs:
+        name = attr['name']
+        value = getattr(instance, name, 'N/A')
+        print(f"  {name}: {value}")
+    
+    # Print relationships
+    print("\n  === Relationships ===")
+    for rel in RELATIONSHIPS:
+        if rel['fromClass'] == class_name:
+            rel_attr = f"_R{rel['id'].replace('R', '')}_{rel['toClass'].lower()}"
+            if hasattr(instance, rel_attr + '_list'):
+                related = getattr(instance, rel_attr + '_list', [])
+                print(f"  {rel['id']} -> {rel['toClass']}: {len(related)} items ({rel['meaning']})")
+            elif hasattr(instance, rel_attr):
+                related = getattr(instance, rel_attr, None)
+                print(f"  {rel['id']} -> {rel['toClass']}: {related} ({rel['meaning']})")
+        elif rel['toClass'] == class_name:
+            rel_attr = f"_R{rel['id'].replace('R', '')}_{rel['fromClass'].lower()}"
+            if hasattr(instance, rel_attr):
+                related = getattr(instance, rel_attr, None)
+                print(f"  {rel['id']} <- {rel['fromClass']}: {related}")
+    
+    # Print available operations
+    operations = metadata.get('operations', [])
+    if operations:
+        print("\n  === Operations ===")
+        for op in operations:
+            print(f"  - {op}()")
+    
+    press_enter()
+
+
+def update_existing_instance(class_name: str):
+    """Update sebuah instance."""
+    print(f"\n  Masukkan ID {class_name} yang ingin diupdate:")
+    instance_id = get_input("  ID", int, 0)
+    
+    if instance_id == 0:
+        return
+    
+    cls = CLASS_REGISTRY.get(class_name)
+    if not cls:
+        return
+    
+    instance = cls.find_by_id(instance_id)
+    if not instance:
+        print(f"\n  [ERROR] {class_name} dengan ID {instance_id} tidak ditemukan!")
+        press_enter()
+        return
+    
+    clear_screen()
+    print_header(f"UPDATE {class_name.upper()} #{instance_id}")
+    
+    metadata = CLASS_METADATA.get(class_name, {})
+    attrs = metadata.get('attributes', [])
+    
+    print("\n  Masukkan nilai baru (kosongkan untuk tidak mengubah):\n")
+    
+    for attr in attrs:
+        name = attr['name']
+        dataType = attr['dataType']
+        
+        # Skip id
+        if name == 'id':
+            continue
+        
+        current = getattr(instance, name, '')
+        value = input(f"  {name} [{current}]: ").strip()
+        
+        if value:
+            setattr(instance, name, convert_input(value, dataType))
+    
+    print(f"\n  ✓ {class_name} #{instance_id} berhasil diupdate!")
+    press_enter()
+
+
+def delete_existing_instance(class_name: str):
+    """Hapus sebuah instance."""
+    print(f"\n  Masukkan ID {class_name} yang ingin dihapus:")
+    instance_id = get_input("  ID", int, 0)
+    
+    if instance_id == 0:
+        return
+    
+    cls = CLASS_REGISTRY.get(class_name)
+    if not cls:
+        return
+    
+    instance = cls.find_by_id(instance_id)
+    if not instance:
+        print(f"\n  [ERROR] {class_name} dengan ID {instance_id} tidak ditemukan!")
+        press_enter()
+        return
+    
+    confirm = get_input(f"  Yakin hapus {class_name} #{instance_id}? (y/n)", str, "n")
+    
+    if confirm.lower() in ('y', 'ya', 'yes'):
+        instance.delete()
+        print(f"\n  ✓ {class_name} #{instance_id} berhasil dihapus!")
+    else:
+        print("\n  Dibatalkan.")
+    
+    press_enter()
+
+
+def execute_operation(class_name: str):
+    """Jalankan operasi pada sebuah instance."""
+    metadata = CLASS_METADATA.get(class_name, {})
+    operations = metadata.get('operations', [])
+    
+    if not operations:
+        print(f"\n  Tidak ada operasi untuk {class_name}.")
+        press_enter()
+        return
+    
+    print(f"\n  Operasi tersedia untuk {class_name}:")
+    for i, op in enumerate(operations, 1):
+        print(f"    [{i}] {op}()")
+    print(f"    [0] Batal")
+    
+    choice = get_input("\n  Pilih operasi", int, 0)
+    
+    if choice == 0 or choice > len(operations):
+        return
+    
+    operation_name = operations[choice - 1]
+    
+    # Get instance ID
+    print(f"\n  Masukkan ID {class_name}:")
+    instance_id = get_input("  ID", int, 0)
+    
+    if instance_id == 0:
+        return
+    
+    cls = CLASS_REGISTRY.get(class_name)
+    instance = cls.find_by_id(instance_id) if cls else None
+    
+    if not instance:
+        print(f"\n  [ERROR] {class_name} #{instance_id} tidak ditemukan!")
+        press_enter()
+        return
+    
+    # Get operation method
+    method = getattr(instance, operation_name, None)
+    if not method or not callable(method):
+        print(f"\n  [ERROR] Operasi '{operation_name}' tidak ditemukan!")
+        press_enter()
+        return
+    
+    # Check if operation needs parameters
+    sig = inspect.signature(method)
+    params = list(sig.parameters.items())
+    
+    args = []
+    kwargs = {}
+    
+    if params:
+        print(f"\n  Parameter untuk {operation_name}():")
+        for param_name, param in params:
+            value = input(f"    {param_name}: ").strip()
+            if value:
+                # Try to convert to appropriate type
+                try:
+                    if value.isdigit():
+                        kwargs[param_name] = int(value)
+                    elif value.replace('.', '').isdigit():
+                        kwargs[param_name] = float(value)
+                    elif value.lower() in ('true', 'false', 'y', 'n'):
+                        kwargs[param_name] = value.lower() in ('true', 'y')
+                    else:
+                        kwargs[param_name] = value
+                except:
+                    kwargs[param_name] = value
+    
+    # Execute operation
+    try:
+        print(f"\n  Menjalankan {class_name}#{instance_id}.{operation_name}()...")
+        result = method(**kwargs) if kwargs else method()
+        
+        if result is not None:
+            print(f"\n  Hasil: {result}")
+        print(f"\n  ✓ Operasi '{operation_name}' selesai!")
+    except Exception as e:
+        print(f"\n  [ERROR] Gagal menjalankan operasi: {e}")
+    
+    press_enter()
+
+
+# =============================================================================
+# RELATIONSHIP MANAGEMENT
+# =============================================================================
+
+def manage_relationships():
+    """Kelola relasi antar instance."""
+    clear_screen()
+    print_header("KELOLA RELASI")
+    
+    if not RELATIONSHIPS:
+        print("\n  Tidak ada relasi yang didefinisikan dalam model.")
+        press_enter()
+        return
+    
+    print("\n  Relasi yang tersedia:")
+    print("  " + "-" * 50)
+    for i, rel in enumerate(RELATIONSHIPS, 1):
+        print(f"  [{i}] {rel['id']}: {rel['fromClass']} -> {rel['toClass']}")
+        print(f"      ({rel['meaning']}, {rel['multiplicity']})")
+    print(f"  [0] Kembali")
+    
+    choice = get_input("\n  Pilih relasi", int, 0)
+    
+    if choice == 0 or choice > len(RELATIONSHIPS):
+        return
+    
+    rel = RELATIONSHIPS[choice - 1]
+    
+    print(f"\n  === Hubungkan {rel['fromClass']} dengan {rel['toClass']} ===")
+    
+    # Get first instance
+    id1 = get_input(f"  ID {rel['fromClass']}", int, 0)
+    if id1 == 0:
+        return
+    
+    cls1 = CLASS_REGISTRY.get(rel['fromClass'])
+    obj1 = cls1.find_by_id(id1) if cls1 else None
+    
+    if not obj1:
+        print(f"\n  [ERROR] {rel['fromClass']} #{id1} tidak ditemukan!")
+        press_enter()
+        return
+    
+    # Get second instance
+    id2 = get_input(f"  ID {rel['toClass']}", int, 0)
+    if id2 == 0:
+        return
+    
+    cls2 = CLASS_REGISTRY.get(rel['toClass'])
+    obj2 = cls2.find_by_id(id2) if cls2 else None
+    
+    if not obj2:
+        print(f"\n  [ERROR] {rel['toClass']} #{id2} tidak ditemukan!")
+        press_enter()
+        return
+    
+    # Relate instances
+    relate(obj1, obj2, rel['id'])
+    print(f"\n  ✓ {rel['fromClass']} #{id1} dihubungkan dengan {rel['toClass']} #{id2}")
+    print(f"    via {rel['id']} ({rel['meaning']})")
+    
+    press_enter()
+
+
+# =============================================================================
+# CLASS MANAGEMENT MENU
+# =============================================================================
+
+def class_menu(class_name: str):
+    """Menu untuk mengelola class tertentu."""
+    while True:
+        clear_screen()
+        
+        cls = CLASS_REGISTRY.get(class_name)
+        count = cls.count() if cls else 0
+        
+        print_header(f"KELOLA {class_name.upper()}")
+        print(f"\n  Total data: {count}")
+        
+        # Show metadata
+        metadata = CLASS_METADATA.get(class_name, {})
+        attrs = metadata.get('attributes', [])
+        ops = metadata.get('operations', [])
+        
+        print(f"  Atribut: {', '.join(a['name'] for a in attrs)}")
+        if ops:
+            print(f"  Operasi: {', '.join(ops)}")
+        
+        options = [
+            f"Lihat Semua {class_name}",
+            f"Buat {class_name} Baru",
+            f"Lihat Detail",
+            f"Update Data",
+            f"Hapus Data",
+        ]
+        
+        if ops:
+            options.append("Jalankan Operasi")
+        
+        print_menu(options)
+        choice = get_input("Pilihan", int, 0)
+        
+        if choice == 0:
+            return
+        elif choice == 1:
+            list_all_instances(class_name)
+        elif choice == 2:
+            create_new_instance(class_name)
+            press_enter()
+        elif choice == 3:
+            view_instance_detail(class_name)
+        elif choice == 4:
+            update_existing_instance(class_name)
+        elif choice == 5:
+            delete_existing_instance(class_name)
+        elif choice == 6 and ops:
+            execute_operation(class_name)
+
+
+# =============================================================================
+# QUICK DATA GENERATOR
+# =============================================================================
+
+def generate_sample_data():
+    """Generate sample data secara otomatis untuk semua class."""
+    print("\n  Generating sample data...")
+    
+    for class_name, cls in CLASS_REGISTRY.items():
+        metadata = CLASS_METADATA.get(class_name, {})
+        attrs = metadata.get('attributes', [])
+        
+        # Create 2-3 sample instances per class
+        for i in range(2):
+            kwargs = {}
+            for attr in attrs:
+                name = attr['name']
+                dataType = attr['dataType'].lower()
+                
+                if name == 'id':
+                    continue
+                
+                # Generate sample values based on type
+                if dataType == 'int':
+                    kwargs[name] = (i + 1) * 10
+                elif dataType == 'float':
+                    kwargs[name] = (i + 1) * 10.5
+                elif dataType == 'bool':
+                    kwargs[name] = i % 2 == 0
+                elif dataType == 'string':
+                    kwargs[name] = f"Sample_{class_name}_{name}_{i+1}"
+                elif dataType == 'date':
+                    kwargs[name] = date.today()
+                elif dataType == 'datetime':
+                    kwargs[name] = datetime.now()
+                elif dataType == 'string[]':
+                    kwargs[name] = [f"item{j}" for j in range(3)]
+                elif dataType == 'enum':
+                    kwargs[name] = "ACTIVE"
+            
+            try:
+                cls(**kwargs)
+            except Exception as e:
+                print(f"    Warning: Gagal membuat {class_name}: {e}")
+        
+        print(f"  ✓ {class_name}: {cls.count()} sample data")
+    
+    print("\n  Sample data berhasil dibuat!")
+
+
+# =============================================================================
+# MAIN MENU
+# =============================================================================
+
+def main_menu():
+    """Menu utama."""
+    while True:
+        clear_screen()
+        print_header(f"{MODEL_NAME} - MENU UTAMA")
+        
+        if DOMAIN_DESC:
+            print(f"\n  {DOMAIN_DESC}")
+        
+        # Show class summary
+        print("\n  === Data Classes ===")
+        class_list = list(CLASS_REGISTRY.keys())
+        for i, name in enumerate(class_list, 1):
+            count = CLASS_REGISTRY[name].count()
+            print(f"  [{i}] {name} ({count} data)")
+        
+        # Tools section
+        tools_start = len(class_list) + 1
+        print(f"\n  === Tools ===")
+        print(f"  [{tools_start}] Kelola Relasi")
+        print(f"  [{tools_start + 1}] Generate Sample Data")
+        print(f"  [{tools_start + 2}] Status Sistem")
+        print(f"  [{tools_start + 3}] Reset Sistem")
+        print(f"  [0] Keluar")
+        
+        print()
+        choice = get_input("Pilihan", int, 0)
+        
+        if choice == 0:
+            return
+        elif 1 <= choice <= len(class_list):
+            class_menu(class_list[choice - 1])
+        elif choice == tools_start:
+            manage_relationships()
+        elif choice == tools_start + 1:
+            generate_sample_data()
+            press_enter()
+        elif choice == tools_start + 2:
+            clear_screen()
+            print_header("STATUS SISTEM")
+            print_system_status()
+            
+            print("\n  === Model Info ===")
+            print(f"  Model: {MODEL_NAME}")
+            print(f"  Domain: {DOMAIN_NAME}")
+            print(f"  Classes: {len(CLASS_REGISTRY)}")
+            print(f"  Relationships: {len(RELATIONSHIPS)}")
+            
+            press_enter()
+        elif choice == tools_start + 3:
+            confirm = get_input("  Yakin reset semua data? (y/n)", str, "n")
+            if confirm.lower() in ('y', 'ya', 'yes'):
+                reset_system()
+                print("\n  ✓ Sistem berhasil direset!")
+                press_enter()
+
+
+# =============================================================================
+# MAIN ENTRY POINT
+# =============================================================================
+
+def main():
+    """Main entry point."""
+    # Initialize runtime
+    initialize()
+    
+    # Welcome screen
+    clear_screen()
+    print("\n" + "=" * 60)
+    print(f"  {MODEL_NAME}")
+    print(f"  {DOMAIN_DESC if DOMAIN_DESC else 'Generated from xtUML Model'}")
+    print("=" * 60)
+    
+    print(f"\n  Domain: {DOMAIN_NAME}")
+    print(f"  Classes: {len(CLASS_REGISTRY)}")
+    print(f"  Relationships: {len(RELATIONSHIPS)}")
+    
+    print("\n  Classes available:")
+    for name in CLASS_REGISTRY:
+        metadata = CLASS_METADATA.get(name, {})
+        attrs = len(metadata.get('attributes', []))
+        ops = len(metadata.get('operations', []))
+        print(f"    - {name} ({attrs} attrs, {ops} ops)")
+    
+    # Ask to generate sample data
+    print()
+    gen_sample = get_input("  Generate sample data? (y/n)", str, "n")
+    if gen_sample.lower() in ('y', 'ya', 'yes'):
+        generate_sample_data()
+        press_enter()
+    
+    # Main menu loop
+    try:
+        main_menu()
+    except KeyboardInterrupt:
+        pass
+    
+    print("\n  Terima kasih telah menggunakan sistem ini!")
+    print("  Goodbye!\n")
+
+
+if __name__ == "__main__":
+    main()

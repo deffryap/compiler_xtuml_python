@@ -1,0 +1,879 @@
+#!/usr/bin/env python3
+"""
+{{ model.modelName }} - Executable System
+==========================================
+Domain: {{ model.domain.name }}
+{% if model.domain.description %}Description: {{ model.domain.description }}{% endif %}
+
+Generated from xtUML Model - Fully Executable System
+Run: python system.py
+"""
+
+from datetime import datetime, date, timedelta
+from typing import Dict, List, Any, Optional
+import random
+import string
+import os
+
+# =============================================================================
+# DATA STORAGE
+# =============================================================================
+
+{% for cls in classes %}
+{{ cls.className | upper }}_DATA: Dict[int, Dict] = {}
+{% endfor %}
+
+ID_COUNTERS: Dict[str, int] = {
+{% for cls in classes %}
+    '{{ cls.className }}': 0,
+{% endfor %}
+}
+
+TRANSACTION_LOG: List[Dict] = []
+RECEIPT_COUNTER = 0
+
+# =============================================================================
+# HELPER FUNCTIONS
+# =============================================================================
+
+def clear_screen():
+    os.system('cls' if os.name == 'nt' else 'clear')
+
+def generate_id(class_name: str) -> int:
+    ID_COUNTERS[class_name] += 1
+    return ID_COUNTERS[class_name]
+
+def generate_receipt_number() -> str:
+    global RECEIPT_COUNTER
+    RECEIPT_COUNTER += 1
+    return f"RCP-{datetime.now().strftime('%Y%m%d%H%M%S')}-{RECEIPT_COUNTER:04d}"
+
+def format_currency(amount: float) -> str:
+    return f"Rp{amount:,.0f}"
+
+def print_separator(char='=', length=50):
+    print(char * length)
+
+def print_header(title: str):
+    print_separator()
+    print(f"  {title}")
+    print_separator()
+
+def get_input(prompt: str, input_type=str, default=None):
+    """Get user input with type conversion."""
+    while True:
+        try:
+            hint = f" [{default}]" if default is not None else ""
+            value = input(f"{prompt}{hint}: ").strip()
+            if value == "" and default is not None:
+                return default
+            if value == "":
+                continue
+            if input_type == int:
+                return int(value)
+            elif input_type == float:
+                return float(value)
+            elif input_type == bool:
+                return value.lower() in ('y', 'yes', 'ya', '1', 'true')
+            return value
+        except ValueError:
+            print(f"  Input tidak valid, harus {input_type.__name__}")
+        except KeyboardInterrupt:
+            print()
+            return default
+
+def log_transaction(action: str, details: Dict, amount: float = 0):
+    """Log a transaction."""
+    TRANSACTION_LOG.append({
+        'id': len(TRANSACTION_LOG) + 1,
+        'timestamp': datetime.now(),
+        'action': action,
+        'details': details,
+        'amount': amount
+    })
+
+# =============================================================================
+# DATA CLASSES & CRUD OPERATIONS
+# =============================================================================
+
+{% for cls in classes %}
+# --- {{ cls.className }} ---
+
+def create_{{ cls.className | lower }}({% for attr in cls.attributes %}{% if attr.name != 'id' %}{{ attr.name }}{% if attr.defaultValue is defined and attr.defaultValue is not none %}={{ attr.defaultValue | default_literal }}{% elif attr.dataType == 'string' %}=""{% elif attr.dataType in ['int', 'integer', 'id'] %}=0{% elif attr.dataType in ['float', 'real'] %}=0.0{% elif attr.dataType in ['bool', 'boolean'] %}=False{% elif attr.dataType == 'datetime' %}=None{% else %}=None{% endif %}{% if not loop.last %}, {% endif %}{% endif %}{% endfor %}) -> Dict:
+    """Create new {{ cls.className }}."""
+    new_id = generate_id('{{ cls.className }}')
+    data = {
+        'id': new_id,
+{% for attr in cls.attributes %}
+{% if attr.name != 'id' %}
+        '{{ attr.name }}': {{ attr.name }},
+{% endif %}
+{% endfor %}
+{% if cls.states %}
+        '_state': '{{ cls.states[0].state_name if cls.states else "Initial" }}',
+{% endif %}
+        '_created_at': datetime.now(),
+    }
+    {{ cls.className | upper }}_DATA[new_id] = data
+    return data
+
+def get_{{ cls.className | lower }}(id: int) -> Optional[Dict]:
+    """Get {{ cls.className }} by ID."""
+    return {{ cls.className | upper }}_DATA.get(id)
+
+def get_all_{{ cls.className | lower }}() -> List[Dict]:
+    """Get all {{ cls.className }}."""
+    return list({{ cls.className | upper }}_DATA.values())
+
+def update_{{ cls.className | lower }}(id: int, **updates) -> Optional[Dict]:
+    """Update {{ cls.className }}."""
+    if id in {{ cls.className | upper }}_DATA:
+        {{ cls.className | upper }}_DATA[id].update(updates)
+        return {{ cls.className | upper }}_DATA[id]
+    return None
+
+def delete_{{ cls.className | lower }}(id: int) -> bool:
+    """Delete {{ cls.className }}."""
+    if id in {{ cls.className | upper }}_DATA:
+        del {{ cls.className | upper }}_DATA[id]
+        return True
+    return False
+
+{% endfor %}
+
+# =============================================================================
+# RECEIPT PRINTING
+# =============================================================================
+
+def print_receipt(title: str, items: List[Dict], total: float, paid: float = 0, extra_info: Dict = None):
+    """Print a formatted receipt."""
+    width = 48
+    receipt_no = generate_receipt_number()
+    now = datetime.now()
+    
+    print()
+    print("=" * width)
+    print(title.center(width))
+    print("=" * width)
+    print(f"No. Resi   : {receipt_no}")
+    print(f"Tanggal    : {now.strftime('%d-%m-%Y')}")
+    print(f"Waktu      : {now.strftime('%H:%M:%S')}")
+    
+    if extra_info:
+        print("-" * width)
+        for key, value in extra_info.items():
+            print(f"{key}: {value}")
+    
+    print("-" * width)
+    print("ITEM")
+    print("-" * width)
+    
+    for item in items:
+        name = item.get('name', 'Item')
+        qty = item.get('qty', 1)
+        price = item.get('price', 0)
+        subtotal = qty * price
+        print(f"  {name}")
+        print(f"    {qty} x {format_currency(price)} = {format_currency(subtotal)}")
+    
+    print("-" * width)
+    print(f"{'TOTAL':<30} {format_currency(total):>16}")
+    
+    if paid > 0:
+        print(f"{'BAYAR':<30} {format_currency(paid):>16}")
+        change = paid - total
+        print(f"{'KEMBALI':<30} {format_currency(change):>16}")
+    
+    print("=" * width)
+    print("TERIMA KASIH".center(width))
+    print("=" * width)
+    print()
+    
+    return receipt_no
+
+{% if has_products %}
+# =============================================================================
+# PRODUCT MANAGEMENT
+# =============================================================================
+
+def show_products():
+    """Display all available products."""
+    products = get_all_{{ product_class | lower }}()
+    if not products:
+        print("\n  Belum ada produk. Silakan tambah produk terlebih dahulu.")
+        return
+    
+    print("\n  === DAFTAR PRODUK ===")
+    print(f"  {'ID':<5} {'Nama':<20} {'Harga':<15} {'Stok':<10}")
+    print("  " + "-" * 50)
+    for p in products:
+        name = p.get('{{ name_attr }}', p.get('name', f"Produk #{p['id']}"))
+        price = p.get('{{ price_attr }}', p.get('price', 0))
+        stock = p.get('{{ stock_attr }}', p.get('stock', 0))
+        print(f"  {p['id']:<5} {name:<20} {format_currency(price):<15} {stock:<10}")
+    print()
+
+def add_product():
+    """Add a new product."""
+    print("\n  === TAMBAH PRODUK ===")
+    name = get_input("  Nama produk", str)
+    price = get_input("  Harga", float, 0)
+    stock = get_input("  Stok", int, 0)
+    
+    product = create_{{ product_class | lower }}({{ name_attr }}=name, {{ price_attr }}=price, {{ stock_attr }}=stock)
+    print(f"\n  ✓ Produk '{name}' berhasil ditambahkan dengan ID: {product['id']}")
+    log_transaction('ADD_PRODUCT', {'name': name, 'price': price, 'stock': stock})
+
+def update_stock():
+    """Update product stock."""
+    show_products()
+    product_id = get_input("  ID Produk yang akan diupdate", int, 0)
+    if product_id == 0:
+        return
+    
+    product = get_{{ product_class | lower }}(product_id)
+    if not product:
+        print("  Produk tidak ditemukan!")
+        return
+    
+    current_stock = product.get('{{ stock_attr }}', product.get('stock', 0))
+    print(f"  Stok saat ini: {current_stock}")
+    new_stock = get_input("  Stok baru", int, current_stock)
+    
+    update_{{ product_class | lower }}(product_id, {{ stock_attr }}=new_stock)
+    print(f"  ✓ Stok berhasil diupdate menjadi {new_stock}")
+
+{% endif %}
+
+{% if has_transaction_flow %}
+# =============================================================================
+# TRANSACTION SYSTEM
+# =============================================================================
+
+# Current transaction state
+CURRENT_TRANSACTION = {
+    'items': [],
+    'total': 0,
+    'status': None
+}
+
+def start_transaction():
+    """Start a new transaction."""
+    global CURRENT_TRANSACTION
+    CURRENT_TRANSACTION = {
+        'items': [],
+        'total': 0,
+        'status': 'OPEN'
+    }
+    print("\n  ✓ Transaksi baru dimulai")
+
+def add_item_to_transaction():
+    """Add item to current transaction."""
+    if CURRENT_TRANSACTION['status'] != 'OPEN':
+        print("\n  Belum ada transaksi aktif. Mulai transaksi baru terlebih dahulu.")
+        return
+    
+{% if has_products %}
+    show_products()
+    product_id = get_input("  ID Produk", int, 0)
+    if product_id == 0:
+        return
+    
+    product = get_{{ product_class | lower }}(product_id)
+    if not product:
+        print("  Produk tidak ditemukan!")
+        return
+    
+    name = product.get('{{ name_attr }}', product.get('name', f"Produk #{product_id}"))
+    price = product.get('{{ price_attr }}', product.get('price', 0))
+    stock = product.get('{{ stock_attr }}', product.get('stock', 0))
+    
+    qty = get_input(f"  Jumlah (stok: {stock})", int, 1)
+    if qty > stock:
+        print(f"  Stok tidak cukup! Tersedia: {stock}")
+        return
+    
+    # Add to transaction
+    CURRENT_TRANSACTION['items'].append({
+        'product_id': product_id,
+        'name': name,
+        'qty': qty,
+        'price': price
+    })
+    CURRENT_TRANSACTION['total'] += qty * price
+    
+    # Reduce stock
+    update_{{ product_class | lower }}(product_id, {{ stock_attr }}=stock - qty)
+    
+    print(f"  ✓ {name} x{qty} ditambahkan")
+    print(f"  Total sementara: {format_currency(CURRENT_TRANSACTION['total'])}")
+{% else %}
+    name = get_input("  Nama item", str)
+    price = get_input("  Harga", float, 0)
+    qty = get_input("  Jumlah", int, 1)
+    
+    CURRENT_TRANSACTION['items'].append({
+        'name': name,
+        'qty': qty,
+        'price': price
+    })
+    CURRENT_TRANSACTION['total'] += qty * price
+    
+    print(f"  ✓ {name} x{qty} ditambahkan")
+    print(f"  Total sementara: {format_currency(CURRENT_TRANSACTION['total'])}")
+{% endif %}
+
+def show_current_transaction():
+    """Show current transaction."""
+    if CURRENT_TRANSACTION['status'] != 'OPEN':
+        print("\n  Tidak ada transaksi aktif.")
+        return
+    
+    print("\n  === TRANSAKSI SAAT INI ===")
+    if not CURRENT_TRANSACTION['items']:
+        print("  (Belum ada item)")
+    else:
+        for i, item in enumerate(CURRENT_TRANSACTION['items'], 1):
+            subtotal = item['qty'] * item['price']
+            print(f"  {i}. {item['name']} x{item['qty']} @ {format_currency(item['price'])} = {format_currency(subtotal)}")
+        print(f"\n  TOTAL: {format_currency(CURRENT_TRANSACTION['total'])}")
+
+def finish_transaction():
+    """Complete the transaction with payment."""
+    if CURRENT_TRANSACTION['status'] != 'OPEN':
+        print("\n  Tidak ada transaksi aktif.")
+        return
+    
+    if not CURRENT_TRANSACTION['items']:
+        print("\n  Transaksi kosong. Tambahkan item terlebih dahulu.")
+        return
+    
+    show_current_transaction()
+    
+    total = CURRENT_TRANSACTION['total']
+    print(f"\n  Total yang harus dibayar: {format_currency(total)}")
+    
+    paid = get_input("  Jumlah pembayaran", float, total)
+    
+    if paid < total:
+        print(f"\n  Pembayaran kurang! Kurang: {format_currency(total - paid)}")
+        return
+    
+    # Print receipt
+    print_receipt(
+        "STRUK PEMBELIAN",
+        CURRENT_TRANSACTION['items'],
+        total,
+        paid,
+        {'Kasir': 'System'}
+    )
+    
+    # Log transaction
+    log_transaction('SALE', {
+        'items': len(CURRENT_TRANSACTION['items']),
+        'total': total,
+        'paid': paid,
+        'change': paid - total
+    }, total)
+    
+    # Reset transaction
+    CURRENT_TRANSACTION['status'] = 'COMPLETED'
+    print("  ✓ Transaksi selesai!")
+
+def cancel_transaction():
+    """Cancel current transaction."""
+    global CURRENT_TRANSACTION
+    
+    if CURRENT_TRANSACTION['status'] != 'OPEN':
+        print("\n  Tidak ada transaksi aktif.")
+        return
+    
+{% if has_products %}
+    # Return stock
+    for item in CURRENT_TRANSACTION['items']:
+        product = get_{{ product_class | lower }}(item.get('product_id'))
+        if product:
+            current_stock = product.get('{{ stock_attr }}', product.get('stock', 0))
+            update_{{ product_class | lower }}(item['product_id'], {{ stock_attr }}=current_stock + item['qty'])
+{% endif %}
+    
+    CURRENT_TRANSACTION = {'items': [], 'total': 0, 'status': None}
+    print("\n  ✓ Transaksi dibatalkan")
+
+{% endif %}
+
+{% if is_parking_system %}
+# =============================================================================
+# PARKING SYSTEM
+# =============================================================================
+
+PARKING_RATE = 5000  # Rp per hour
+
+def vehicle_entry():
+    """Process vehicle entry."""
+    print("\n  === KENDARAAN MASUK ===")
+    vehicle_id = get_input("  Plat Nomor / ID Kendaraan", str)
+    
+    # Create parking session
+    session = create_{{ session_class | lower }}(
+        vehicleId=vehicle_id,
+        entryTime=datetime.now(),
+        status='ACTIVE'
+    )
+    
+    print(f"\n  ✓ Kendaraan {vehicle_id} masuk")
+    print(f"  Ticket No: #{session['id']}")
+    print(f"  Waktu Masuk: {datetime.now().strftime('%d-%m-%Y %H:%M:%S')}")
+    print("\n  Simpan nomor tiket ini!")
+    
+    log_transaction('VEHICLE_ENTRY', {'vehicle_id': vehicle_id, 'ticket': session['id']})
+
+def vehicle_exit():
+    """Process vehicle exit with payment."""
+    print("\n  === KENDARAAN KELUAR ===")
+    
+    # Show active sessions
+    sessions = [s for s in get_all_{{ session_class | lower }}() if s.get('status') == 'ACTIVE']
+    
+    if not sessions:
+        print("  Tidak ada kendaraan yang sedang parkir.")
+        return
+    
+    print("\n  Kendaraan yang parkir:")
+    for s in sessions:
+        print(f"  Ticket #{s['id']}: {s.get('vehicleId', 'N/A')} - Masuk: {s.get('entryTime', 'N/A')}")
+    
+    ticket_no = get_input("\n  Nomor Tiket", int, 0)
+    if ticket_no == 0:
+        return
+    
+    session = get_{{ session_class | lower }}(ticket_no)
+    if not session or session.get('status') != 'ACTIVE':
+        print("  Tiket tidak valid atau sudah digunakan!")
+        return
+    
+    entry_time = session.get('entryTime')
+    exit_time = datetime.now()
+    
+    # Calculate duration and fee
+    if isinstance(entry_time, datetime):
+        duration_seconds = (exit_time - entry_time).total_seconds()
+        duration_hours = max(1, duration_seconds / 3600)  # Minimum 1 hour
+    else:
+        duration_hours = 1
+    
+    fee = int(duration_hours * PARKING_RATE)
+    
+    print(f"\n  Kendaraan: {session.get('vehicleId', 'N/A')}")
+    print(f"  Waktu Masuk: {entry_time}")
+    print(f"  Waktu Keluar: {exit_time}")
+    print(f"  Durasi: {duration_hours:.1f} jam")
+    print(f"  Tarif: {format_currency(PARKING_RATE)}/jam")
+    print(f"  Total Biaya: {format_currency(fee)}")
+    
+    paid = get_input("\n  Jumlah Pembayaran", float, fee)
+    
+    if paid < fee:
+        print(f"  Pembayaran kurang! Kurang: {format_currency(fee - paid)}")
+        return
+    
+    # Update session
+    update_{{ session_class | lower }}(ticket_no, 
+        exitTime=exit_time,
+        fee=fee,
+        status='COMPLETED'
+    )
+    
+    # Print receipt
+    print_receipt(
+        "STRUK PARKIR",
+        [{'name': f"Parkir {duration_hours:.1f} jam", 'qty': 1, 'price': fee}],
+        fee,
+        paid,
+        {
+            'Plat Nomor': session.get('vehicleId', 'N/A'),
+            'Masuk': str(entry_time)[:19] if entry_time else 'N/A',
+            'Keluar': str(exit_time)[:19]
+        }
+    )
+    
+    log_transaction('VEHICLE_EXIT', {
+        'vehicle_id': session.get('vehicleId'),
+        'duration': duration_hours,
+        'fee': fee
+    }, fee)
+    
+    print("  ✓ Terima kasih! Silakan keluar.")
+
+def show_parking_status():
+    """Show current parking status."""
+    sessions = get_all_{{ session_class | lower }}()
+    active = [s for s in sessions if s.get('status') == 'ACTIVE']
+    completed = [s for s in sessions if s.get('status') == 'COMPLETED']
+    
+    print("\n  === STATUS PARKIR ===")
+    print(f"  Kendaraan sedang parkir: {len(active)}")
+    print(f"  Total kendaraan hari ini: {len(sessions)}")
+    
+    if active:
+        print("\n  Daftar kendaraan parkir:")
+        for s in active:
+            entry = s.get('entryTime')
+            if isinstance(entry, datetime):
+                duration = (datetime.now() - entry).total_seconds() / 3600
+                print(f"    #{s['id']}: {s.get('vehicleId', 'N/A')} - {duration:.1f} jam")
+
+{% endif %}
+
+{% if is_vending_system %}
+# =============================================================================
+# VENDING MACHINE SYSTEM
+# =============================================================================
+
+VENDING_STATE = {
+    'current_state': 'Idle',
+    'balance': 0,
+    'selected_product': None
+}
+
+def show_vending_products():
+    """Show products in vending machine."""
+    products = get_all_{{ product_class | lower }}()
+    
+    print("\n  ╔════════════════════════════════════════╗")
+    print("  ║       VENDING MACHINE                  ║")
+    print("  ╠════════════════════════════════════════╣")
+    
+    if not products:
+        print("  ║  (Tidak ada produk)                    ║")
+    else:
+        for p in products:
+            code = f"P{p['id']:02d}"
+            name = p.get('{{ name_attr }}', p.get('name', ''))[:15]
+            price = p.get('{{ price_attr }}', p.get('price', 0))
+            stock = p.get('{{ stock_attr }}', p.get('stock', 0))
+            status = "✓" if stock > 0 else "✗"
+            print(f"  ║  [{code}] {name:<15} {format_currency(price):<10} {status}  ║")
+    
+    print("  ╠════════════════════════════════════════╣")
+    print(f"  ║  Saldo: {format_currency(VENDING_STATE['balance']):<25}    ║")
+    print(f"  ║  Status: {VENDING_STATE['current_state']:<24}   ║")
+    print("  ╚════════════════════════════════════════╝")
+
+def insert_money():
+    """Insert money into vending machine."""
+    amount = get_input("  Masukkan uang (Rp)", int, 0)
+    if amount > 0:
+        VENDING_STATE['balance'] += amount
+        VENDING_STATE['current_state'] = 'HasMoney'
+        print(f"  ✓ Uang masuk: {format_currency(amount)}")
+        print(f"  Saldo sekarang: {format_currency(VENDING_STATE['balance'])}")
+
+def select_product():
+    """Select a product."""
+    if VENDING_STATE['balance'] == 0:
+        print("  Masukkan uang terlebih dahulu!")
+        return
+    
+    show_vending_products()
+    product_id = get_input("  Pilih produk (ID)", int, 0)
+    if product_id == 0:
+        return
+    
+    product = get_{{ product_class | lower }}(product_id)
+    if not product:
+        print("  Produk tidak ditemukan!")
+        return
+    
+    name = product.get('{{ name_attr }}', product.get('name', ''))
+    price = product.get('{{ price_attr }}', product.get('price', 0))
+    stock = product.get('{{ stock_attr }}', product.get('stock', 0))
+    
+    if stock <= 0:
+        print("  Maaf, stok habis!")
+        VENDING_STATE['current_state'] = 'OutOfStock'
+        return
+    
+    if VENDING_STATE['balance'] < price:
+        shortage = price - VENDING_STATE['balance']
+        print(f"  Saldo tidak cukup! Kurang: {format_currency(shortage)}")
+        VENDING_STATE['current_state'] = 'InsufficientBalance'
+        return
+    
+    # Dispense product
+    VENDING_STATE['current_state'] = 'Dispensing'
+    print(f"\n  Mengeluarkan {name}...")
+    
+    # Update stock
+    update_{{ product_class | lower }}(product_id, {{ stock_attr }}=stock - 1)
+    
+    # Calculate change
+    change = VENDING_STATE['balance'] - price
+    
+    print(f"  ✓ {name} berhasil dikeluarkan!")
+    
+    if change > 0:
+        print(f"  Kembalian: {format_currency(change)}")
+    
+    # Print receipt
+    print_receipt(
+        "STRUK VENDING MACHINE",
+        [{'name': name, 'qty': 1, 'price': price}],
+        price,
+        VENDING_STATE['balance']
+    )
+    
+    log_transaction('VENDING_SALE', {'product': name, 'price': price}, price)
+    
+    # Reset state
+    VENDING_STATE['balance'] = 0
+    VENDING_STATE['current_state'] = 'Idle'
+    VENDING_STATE['selected_product'] = None
+
+def cancel_and_refund():
+    """Cancel and return money."""
+    if VENDING_STATE['balance'] > 0:
+        print(f"  Mengembalikan uang: {format_currency(VENDING_STATE['balance'])}")
+        VENDING_STATE['balance'] = 0
+    VENDING_STATE['current_state'] = 'Idle'
+    print("  ✓ Transaksi dibatalkan")
+
+{% endif %}
+
+# =============================================================================
+# TRANSACTION HISTORY
+# =============================================================================
+
+def show_transaction_history():
+    """Show transaction history."""
+    print("\n  === RIWAYAT TRANSAKSI ===")
+    
+    if not TRANSACTION_LOG:
+        print("  Belum ada transaksi.")
+        return
+    
+    total_revenue = 0
+    for t in TRANSACTION_LOG[-10:]:  # Last 10
+        timestamp = t['timestamp'].strftime('%d-%m %H:%M')
+        action = t['action']
+        amount = t['amount']
+        total_revenue += amount
+        amount_str = format_currency(amount) if amount > 0 else "-"
+        print(f"  [{timestamp}] {action}: {amount_str}")
+    
+    print(f"\n  Total Pendapatan: {format_currency(total_revenue)}")
+
+# =============================================================================
+# MAIN MENU
+# =============================================================================
+
+{% if is_parking_system %}
+def main_menu():
+    """Main menu for parking system."""
+    while True:
+        clear_screen()
+        print_header("SISTEM PARKIR OTOMATIS")
+        print(f"  Waktu: {datetime.now().strftime('%d-%m-%Y %H:%M:%S')}")
+        
+        print("\n  [1] Kendaraan Masuk")
+        print("  [2] Kendaraan Keluar + Bayar")
+        print("  [3] Status Parkir")
+        print("  [4] Riwayat Transaksi")
+        print("  [5] Atur Tarif")
+        print("  [0] Keluar")
+        
+        choice = get_input("\n  Pilihan", int, 0)
+        
+        if choice == 0:
+            break
+        elif choice == 1:
+            vehicle_entry()
+            input("\n  Tekan ENTER...")
+        elif choice == 2:
+            vehicle_exit()
+            input("\n  Tekan ENTER...")
+        elif choice == 3:
+            show_parking_status()
+            input("\n  Tekan ENTER...")
+        elif choice == 4:
+            show_transaction_history()
+            input("\n  Tekan ENTER...")
+        elif choice == 5:
+            global PARKING_RATE
+            print(f"\n  Tarif saat ini: {format_currency(PARKING_RATE)}/jam")
+            PARKING_RATE = get_input("  Tarif baru (Rp/jam)", int, PARKING_RATE)
+            print(f"  ✓ Tarif diubah menjadi {format_currency(PARKING_RATE)}/jam")
+            input("\n  Tekan ENTER...")
+
+{% elif is_vending_system %}
+def main_menu():
+    """Main menu for vending machine."""
+    while True:
+        clear_screen()
+        print_header("VENDING MACHINE")
+        show_vending_products()
+        
+        print("\n  [1] Masukkan Uang")
+        print("  [2] Pilih Produk")
+        print("  [3] Batal / Kembalikan Uang")
+        print("  [4] Tambah Produk (Admin)")
+        print("  [5] Isi Stok (Admin)")
+        print("  [6] Riwayat Transaksi")
+        print("  [0] Keluar")
+        
+        choice = get_input("\n  Pilihan", int, 0)
+        
+        if choice == 0:
+            break
+        elif choice == 1:
+            insert_money()
+            input("\n  Tekan ENTER...")
+        elif choice == 2:
+            select_product()
+            input("\n  Tekan ENTER...")
+        elif choice == 3:
+            cancel_and_refund()
+            input("\n  Tekan ENTER...")
+        elif choice == 4:
+            add_product()
+            input("\n  Tekan ENTER...")
+        elif choice == 5:
+            update_stock()
+            input("\n  Tekan ENTER...")
+        elif choice == 6:
+            show_transaction_history()
+            input("\n  Tekan ENTER...")
+
+{% else %}
+def main_menu():
+    """Main menu for POS/general transaction system."""
+    while True:
+        clear_screen()
+        print_header("{{ model.modelName }}")
+{% if model.domain.description %}
+        print("  {{ model.domain.description }}")
+{% endif %}
+        
+{% if has_products %}
+        print("\n  === TRANSAKSI ===")
+        print("  [1] Mulai Transaksi Baru")
+        print("  [2] Tambah Item")
+        print("  [3] Lihat Transaksi")
+        print("  [4] Bayar / Selesaikan")
+        print("  [5] Batal Transaksi")
+        
+        print("\n  === PRODUK ===")
+        print("  [6] Lihat Produk")
+        print("  [7] Tambah Produk")
+        print("  [8] Update Stok")
+        
+        print("\n  === LAPORAN ===")
+        print("  [9] Riwayat Transaksi")
+        print("  [0] Keluar")
+        
+        choice = get_input("\n  Pilihan", int, 0)
+        
+        if choice == 0:
+            break
+        elif choice == 1:
+            start_transaction()
+            input("\n  Tekan ENTER...")
+        elif choice == 2:
+            add_item_to_transaction()
+            input("\n  Tekan ENTER...")
+        elif choice == 3:
+            show_current_transaction()
+            input("\n  Tekan ENTER...")
+        elif choice == 4:
+            finish_transaction()
+            input("\n  Tekan ENTER...")
+        elif choice == 5:
+            cancel_transaction()
+            input("\n  Tekan ENTER...")
+        elif choice == 6:
+            show_products()
+            input("\n  Tekan ENTER...")
+        elif choice == 7:
+            add_product()
+            input("\n  Tekan ENTER...")
+        elif choice == 8:
+            update_stock()
+            input("\n  Tekan ENTER...")
+        elif choice == 9:
+            show_transaction_history()
+            input("\n  Tekan ENTER...")
+{% else %}
+        print("\n  [1] Mulai Transaksi Baru")
+        print("  [2] Tambah Item")
+        print("  [3] Lihat Transaksi")
+        print("  [4] Bayar / Selesaikan")
+        print("  [5] Batal Transaksi")
+        print("  [6] Riwayat Transaksi")
+        print("  [0] Keluar")
+        
+        choice = get_input("\n  Pilihan", int, 0)
+        
+        if choice == 0:
+            break
+        elif choice == 1:
+            start_transaction()
+            input("\n  Tekan ENTER...")
+        elif choice == 2:
+            add_item_to_transaction()
+            input("\n  Tekan ENTER...")
+        elif choice == 3:
+            show_current_transaction()
+            input("\n  Tekan ENTER...")
+        elif choice == 4:
+            finish_transaction()
+            input("\n  Tekan ENTER...")
+        elif choice == 5:
+            cancel_transaction()
+            input("\n  Tekan ENTER...")
+        elif choice == 6:
+            show_transaction_history()
+            input("\n  Tekan ENTER...")
+{% endif %}
+
+{% endif %}
+
+# =============================================================================
+# ENTRY POINT
+# =============================================================================
+
+def init_sample_data():
+    """Initialize sample data."""
+{% if has_products %}
+    # Sample products
+    sample_products = [
+        ('Aqua 600ml', 5000, 20),
+        ('Coca Cola', 8000, 15),
+        ('Teh Botol', 6000, 18),
+        ('Kopi ABC', 7000, 12),
+        ('Snack Chitato', 10000, 10),
+    ]
+    for name, price, stock in sample_products:
+        create_{{ product_class | lower }}({{ name_attr }}=name, {{ price_attr }}=price, {{ stock_attr }}=stock)
+    print(f"  ✓ {len(sample_products)} produk sample ditambahkan")
+{% endif %}
+
+if __name__ == "__main__":
+    clear_screen()
+    print_header("{{ model.modelName }}")
+    print("  Selamat datang!")
+{% if model.domain.description %}
+    print("  {{ model.domain.description }}")
+{% endif %}
+    
+    init_data = get_input("\n  Muat data sample? (y/n)", str, "y")
+    if init_data.lower() in ('y', 'ya', 'yes'):
+        init_sample_data()
+    
+    input("\n  Tekan ENTER untuk mulai...")
+    
+    try:
+        main_menu()
+    except KeyboardInterrupt:
+        pass
+    
+    print("\n  Terima kasih! Sampai jumpa.\n")

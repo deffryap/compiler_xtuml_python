@@ -24,9 +24,9 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 # --- Konfigurasi Default ---
 # ubah berdasarkan json format yang diinginkan
-DEFAULT_MODEL_FILE = 'xtumlVM.json'
+DEFAULT_MODEL_FILE = 'vendingmachine.json'
 DEFAULT_TEMPLATE_DIR = 'templates'
-DEFAULT_OUTPUT_DIR = 'generated_xtumlVM_system'
+DEFAULT_OUTPUT_DIR = 'generated_vendingmachine'
 
 
 def setup_jinja(template_dir: str) -> Environment:
@@ -60,6 +60,21 @@ def get_default_value(xtuml_type: str) -> str:
         'inst_ref': 'None',
     }
     return default_mapping.get(xtuml_type.lower(), 'None')
+
+
+def get_default_literal(value) -> str:
+    """Convert default value to Python literal string."""
+    if value is None:
+        return 'None'
+    if isinstance(value, bool):
+        return 'True' if value else 'False'
+    if isinstance(value, str):
+        return f'"{value}"'
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, list):
+        return '[]'
+    return repr(value)
 
 
 def get_python_type(xtuml_type: str) -> str:
@@ -161,10 +176,20 @@ def normalize_attribute(attr: dict) -> dict:
         False
     )
     
+    # Get default value
+    default_value = (
+        attr.get('default_value') or
+        attr.get('defaultValue') or
+        attr.get('initial_value') or
+        attr.get('initialValue') or
+        None
+    )
+    
     return {
         'name': name,
         'dataType': data_type,
-        'isIdentifier': is_id
+        'isIdentifier': is_id,
+        'defaultValue': default_value
     }
 
 
@@ -262,13 +287,47 @@ def normalize_class(cls: dict) -> dict:
     # Get state machine if exists
     state_machine = cls.get('stateMachine', cls.get('state_machine', None))
     
+    # Get states directly from class
+    states = cls.get('states', [])
+    if isinstance(states, list):
+        states = [normalize_state(s) for s in states if isinstance(s, dict)]
+    
+    # Get actions if defined
+    actions = cls.get('actions', [])
+    if isinstance(actions, list):
+        actions = [normalize_action(a) for a in actions if isinstance(a, dict)]
+    
     return {
         'className': class_name,
         'keyLetters': key_letters,
         'description': description,
         'attributes': attributes,
         'operations': operations,
-        'stateMachine': state_machine
+        'stateMachine': state_machine,
+        'states': states,
+        'actions': actions
+    }
+
+
+def normalize_state(state: dict) -> dict:
+    """Normalisasi state ke format standard."""
+    return {
+        'state_id': state.get('state_id', state.get('id', '')),
+        'state_name': state.get('state_name', state.get('name', '')),
+        'state_value': state.get('state_value', state.get('value', '')),
+        'state_type': state.get('state_type', 'string'),
+        'state_event': state.get('state_event', state.get('events', [])),
+        'action': state.get('action', ''),
+        'transitions': state.get('transitions', [])
+    }
+
+
+def normalize_action(action: dict) -> dict:
+    """Normalisasi action ke format standard."""
+    return {
+        'action_name': action.get('action_name', action.get('name', '')),
+        'category': action.get('category', []),
+        'pseudocode': action.get('pseudocode', '')
     }
 
 
@@ -595,6 +654,131 @@ def deduplicate_classes(classes: list) -> list:
     return list(seen.values())
 
 
+def detect_system_type(model: dict, classes: list) -> dict:
+    """
+    Deteksi tipe sistem berdasarkan nama kelas dan atribut.
+    Returns context untuk template.
+    """
+    class_names_lower = [c['className'].lower() for c in classes]
+    all_attrs = []
+    for c in classes:
+        for attr in c.get('attributes', []):
+            all_attrs.append(attr['name'].lower())
+    
+    # Detect system type
+    is_parking = any(kw in ' '.join(class_names_lower) for kw in ['parking', 'parkir', 'gate', 'vehicle'])
+    is_vending = any(kw in ' '.join(class_names_lower) for kw in ['vending', 'dispenser', 'coin', 'slot'])
+    is_pos = any(kw in ' '.join(class_names_lower) for kw in ['cashier', 'kasir', 'transaction', 'cart', 'pos'])
+    
+    # Helper function to check if class has price and stock attributes
+    def has_price_stock(cls):
+        attrs = [a['name'].lower() for a in cls.get('attributes', [])]
+        has_price = any(kw in ' '.join(attrs) for kw in ['price', 'harga', 'cost', 'tarif'])
+        has_stock = any(kw in ' '.join(attrs) for kw in ['stock', 'stok', 'qty', 'quantity', 'jumlah'])
+        return has_price and has_stock
+    
+    # Find product class - prioritize class with price AND stock attributes
+    product_class = None
+    name_attr = 'name'
+    price_attr = 'price'
+    stock_attr = 'stock'
+    
+    # First pass: look for Product/Produk class with price+stock
+    for cls in classes:
+        cn = cls['className'].lower()
+        if cn in ['product', 'produk'] and has_price_stock(cls):
+            product_class = cls['className']
+            break
+    
+    # Second pass: look for any class with product keywords AND price+stock
+    if not product_class:
+        for cls in classes:
+            cn = cls['className'].lower()
+            if any(kw in cn for kw in ['product', 'produk', 'item', 'barang', 'menu']) and has_price_stock(cls):
+                product_class = cls['className']
+                break
+    
+    # Third pass: look for slot class with price+stock (for vending)
+    if not product_class and is_vending:
+        for cls in classes:
+            cn = cls['className'].lower()
+            if 'slot' in cn and has_price_stock(cls):
+                product_class = cls['className']
+                break
+    
+    # Fourth pass: any class with price+stock
+    if not product_class:
+        for cls in classes:
+            if has_price_stock(cls):
+                product_class = cls['className']
+                break
+    
+    # Fifth pass: fallback to Product/Produk without price+stock check
+    if not product_class:
+        for cls in classes:
+            cn = cls['className'].lower()
+            if cn in ['product', 'produk']:
+                product_class = cls['className']
+                break
+    
+    # Find attribute names from product class
+    if product_class:
+        for cls in classes:
+            if cls['className'] == product_class:
+                attrs = cls.get('attributes', [])
+                found_name = False
+                found_price = False
+                found_stock = False
+                first_string_attr = None
+                
+                for attr in attrs:
+                    an = attr['name'].lower()
+                    at = attr.get('dataType', '').lower()
+                    
+                    # Track first string attribute as fallback for name
+                    if at == 'string' and first_string_attr is None:
+                        first_string_attr = attr['name']
+                    
+                    if not found_name and any(kw in an for kw in ['name', 'nama', 'product_name', 'produk_name']):
+                        name_attr = attr['name']
+                        found_name = True
+                    if not found_price and any(kw in an for kw in ['price', 'harga', 'cost', 'tarif']):
+                        price_attr = attr['name']
+                        found_price = True
+                    if not found_stock and any(kw in an for kw in ['stock', 'stok', 'qty', 'quantity', 'jumlah']):
+                        stock_attr = attr['name']
+                        found_stock = True
+                
+                # If no name attr found, use first string attribute or first attribute
+                if not found_name:
+                    if first_string_attr:
+                        name_attr = first_string_attr
+                    elif attrs:
+                        name_attr = attrs[0]['name']
+                break
+    
+    # Find session class for parking
+    session_class = None
+    for cls in classes:
+        cn = cls['className'].lower()
+        if any(kw in cn for kw in ['session', 'sesi', 'parking', 'parkir']):
+            session_class = cls['className']
+            break
+    
+    return {
+        'is_parking_system': is_parking,
+        'is_vending_system': is_vending,
+        'is_pos_system': is_pos,
+        'has_products': product_class is not None,
+        'has_transaction_flow': True,  # Always enable transaction flow
+        'product_class': product_class or 'Product',
+        'session_class': session_class or 'ParkingSession',
+        'name_attr': name_attr,
+        'price_attr': price_attr,
+        'stock_attr': stock_attr
+    }
+
+
 def generate_code(model_file: str, template_dir: str, output_dir: str) -> None:
     """Fungsi utama untuk generate kode Python dari model xtUML."""
     
@@ -604,7 +788,7 @@ def generate_code(model_file: str, template_dir: str, output_dir: str) -> None:
     output_path = os.path.join(base_dir, output_dir)
     
     print("=" * 60)
-    print("xtUML to Python Compiler - UNIVERSAL")
+    print("xtUML to Python Compiler - EXECUTABLE SYSTEM")
     print("=" * 60)
     
     # 1. Load Model
@@ -637,7 +821,9 @@ def generate_code(model_file: str, template_dir: str, output_dir: str) -> None:
     # Register custom filters
     env.filters['python_type'] = get_python_type
     env.filters['default_value'] = get_default_value
+    env.filters['default_literal'] = get_default_literal
     env.filters['lower'] = str.lower
+    env.filters['upper'] = str.upper
     
     # 4. Process Model
     print(f"\n[4] Memproses model...")
@@ -655,93 +841,52 @@ def generate_code(model_file: str, template_dir: str, output_dir: str) -> None:
     for rel in relationships:
         print(f"      - {rel['id']}: {rel['fromClass']} -> {rel['toClass']} ({rel.get('meaning', '')})")
     
-    # 5. Create Output Directory
+    # 5. Detect System Type
+    print(f"\n[5] Mendeteksi tipe sistem...")
+    system_context = detect_system_type(model, classes)
+    
+    if system_context['is_parking_system']:
+        print("    Tipe: SISTEM PARKIR")
+    elif system_context['is_vending_system']:
+        print("    Tipe: VENDING MACHINE")
+    elif system_context['is_pos_system']:
+        print("    Tipe: POINT OF SALE (POS)")
+    else:
+        print("    Tipe: SISTEM TRANSAKSI UMUM")
+    
+    if system_context['has_products']:
+        print(f"    Product class: {system_context['product_class']}")
+    
+    # 6. Create Output Directory
     os.makedirs(output_path, exist_ok=True)
-    print(f"\n[5] Direktori output: {output_path}")
+    print(f"\n[6] Direktori output: {output_path}")
     
-    # 6. Generate Class Files
-    print(f"\n[6] Generate file kelas...")
-    class_template = env.get_template('class.py.jinja2')
+    # 7. Generate Single Executable System File
+    print(f"\n[7] Generate system.py (executable)...")
+    system_template = env.get_template('system.py.jinja2')
     
-    class_names = []
-    for cls in classes:
-        class_name = cls['className']
-        class_names.append(class_name)
-        
-        # Get relationships for this class
-        cls_relationships = rel_map.get(class_name, [])
-        
-        # Render template
-        content = class_template.render(
-            cls=cls,
-            relationships=cls_relationships,
-            all_relationships=relationships,
-            model=model,
-            get_python_type=get_python_type,
-            get_default_value=get_default_value
-        )
-        
-        # Write file
-        file_path = os.path.join(output_path, f"{class_name.lower()}.py")
-        with open(file_path, 'w', encoding='utf-8') as f:
-            f.write(content)
-        print(f"    ✓ {file_path}")
-    
-    # 6. Generate Runtime
-    print(f"\n[7] Generate runtime.py...")
-    runtime_template = env.get_template('runtime.py.jinja2')
-    runtime_content = runtime_template.render(
+    system_content = system_template.render(
+        model=model,
         classes=classes,
-        class_names=class_names,
         relationships=relationships,
-        rel_map=rel_map
+        rel_map=rel_map,
+        **system_context
     )
-    runtime_path = os.path.join(output_path, 'runtime.py')
-    with open(runtime_path, 'w', encoding='utf-8') as f:
-        f.write(runtime_content)
-    print(f"    ✓ {runtime_path}")
     
-    # 8. Generate Main
-    print(f"\n[8] Generate main.py...")
-    main_template = env.get_template('main.py.jinja2')
-    main_content = main_template.render(
-        classes=classes,
-        class_names=class_names,
-        relationships=relationships,
-        model=model
-    )
-    main_path = os.path.join(output_path, 'main.py')
-    with open(main_path, 'w', encoding='utf-8') as f:
-        f.write(main_content)
-    print(f"    ✓ {main_path}")
-    
-    # 9. Generate __init__.py
-    print(f"\n[9] Generate __init__.py...")
-    init_content = f'''"""
-{model.get('modelName', 'Generated System')}
-{'=' * 40}
-Domain: {model.get('domain', {}).get('name', 'Unknown')}
-Description: {model.get('domain', {}).get('description', '')}
-
-Generated from xtUML model.
-"""
-
-'''
-    for name in class_names:
-        init_content += f"from .{name.lower()} import {name}\n"
-    
-    init_path = os.path.join(output_path, '__init__.py')
-    with open(init_path, 'w', encoding='utf-8') as f:
-        f.write(init_content)
-    print(f"    ✓ {init_path}")
+    system_path = os.path.join(output_path, 'system.py')
+    with open(system_path, 'w', encoding='utf-8') as f:
+        f.write(system_content)
+    print(f"    ✓ {system_path}")
     
     # Done!
     print("\n" + "=" * 60)
     print("GENERASI SELESAI!")
     print("=" * 60)
-    print(f"\nUntuk menjalankan sistem:")
-    print(f"  cd {output_path}")
-    print(f"  python main.py")
+    print(f"\n🚀 Untuk menjalankan sistem:")
+    print(f"   cd {output_path}")
+    print(f"   python system.py")
+    print()
+    print("Sistem akan menampilkan menu interaktif di terminal.")
 
 
 def main():
